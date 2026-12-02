@@ -174,14 +174,21 @@
 
                         <!-- Excel Upload Section -->
                         <div class="col-12" id="excelUploadSection" style="display: none;">
+                          <?php $templateFile = 'assets/templates/GREATER-Timesheet-Template.xlsx'; ?>
                           <div class="alert alert-info">
                             <h6 class="alert-heading mb-2">
-                              <i class="ti ti-info-circle me-1"></i> Upload GREATER Timesheet Excel Template
+                              <i class="ti ti-info-circle me-1"></i> Upload the GREATER Excel timesheet
                             </h6>
-                            <p class="mb-2">Upload the completed GREATER timesheet Excel file (like GREATER - TimeSheet- HIRWAJeanLuc-v1.xlsx) and we'll automatically extract all your daily entries.</p>
-                            <small class="text-muted">
-                              <strong>Note:</strong> The Excel file should have the daily entries on the "Timesheet" sheet with columns: Total Hours, Date (dd/mm/yyyy), Work Package, and Comments.
-                            </small>
+                            <div class="d-flex flex-column flex-md-row align-items-md-center gap-3">
+                              <ol class="mb-0 ps-3 flex-grow-1">
+                                <li>Download the template.</li>
+                                <li>On its <strong>timesheet</strong> sheet, fill in your name, organisation and staff category, then one row per day worked: hours, date (dd/mm/yyyy), work package and a short comment.</li>
+                                <li>Upload it below. Every row is read for you, and days in different months become one timesheet per month.</li>
+                              </ol>
+                              <a href="<?=base_url().$templateFile;?>?v=<?=filemtime(FCPATH.$templateFile);?>" class="btn btn-primary text-nowrap align-self-start align-self-md-center" id="downloadTemplate" download="GREATER-Timesheet-Template.xlsx">
+                                <i class="ti ti-download me-1"></i> Download template (.xlsx)
+                              </a>
+                            </div>
                           </div>
 
                           <div class="mb-3">
@@ -520,23 +527,23 @@
                   $('#staff_category').val(fileCategory);
                 }
               } else {
-                let errorMsg = '<div class="alert alert-danger">' + response.message;
+                let errorMsg = '<div class="alert alert-danger">' + escapeHtml(response.message);
 
                 // Show debug info if available
                 if (response.debug) {
                   errorMsg += '<hr class="my-2">';
                   errorMsg += '<small><strong>Debug Information:</strong><br>';
                   if (response.debug.sheet_names) {
-                    errorMsg += 'Sheets in file: ' + response.debug.sheet_names.join(', ') + '<br>';
+                    errorMsg += 'Sheets in file: ' + escapeHtml(response.debug.sheet_names.join(', ')) + '<br>';
                   }
                   if (response.debug.sheet_name) {
-                    errorMsg += 'Using sheet: ' + response.debug.sheet_name + '<br>';
+                    errorMsg += 'Using sheet: ' + escapeHtml(response.debug.sheet_name) + '<br>';
                   }
                   if (response.debug.error_type) {
-                    errorMsg += 'Error type: ' + response.debug.error_type + '<br>';
+                    errorMsg += 'Error type: ' + escapeHtml(response.debug.error_type) + '<br>';
                   }
                   if (response.debug.error_file && response.debug.error_line) {
-                    errorMsg += 'Location: ' + response.debug.error_file + ':' + response.debug.error_line;
+                    errorMsg += 'Location: ' + escapeHtml(response.debug.error_file + ':' + response.debug.error_line);
                   }
                   errorMsg += '</small>';
                 }
@@ -554,7 +561,7 @@
               let errorMsg = '<div class="alert alert-danger">Error parsing Excel file. Please try again.';
 
               if (xhr.responseJSON && xhr.responseJSON.message) {
-                errorMsg += '<br><small>' + xhr.responseJSON.message + '</small>';
+                errorMsg += '<br><small>' + escapeHtml(xhr.responseJSON.message) + '</small>';
               }
 
               errorMsg += '</div>';

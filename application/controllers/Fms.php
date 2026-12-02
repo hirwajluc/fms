@@ -408,7 +408,7 @@ class Fms extends CI_Controller {
 				log_message('error', 'No valid entries found in Excel file');
 				echo json_encode(array(
 					'success' => false,
-					'message' => 'No valid entries found in the Excel file. Please make sure the file follows the GREATER template format.',
+					'message' => 'No days found in the Excel file. On the timesheet sheet of the GREATER template (Download template), fill in at least one row with hours, a date and a work package.',
 					'debug' => array(
 						'sheet_name' => $worksheet->getTitle(),
 						'sheet_count' => $sheetCount,
