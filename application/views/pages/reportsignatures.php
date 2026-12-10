@@ -28,28 +28,28 @@
       rel="stylesheet" />
 
     <!-- Icons -->
-    <link rel="stylesheet" href="<?=base_url();?>assets/vendor/fonts/fontawesome.css" />
-    <link rel="stylesheet" href="<?=base_url();?>assets/vendor/fonts/tabler-icons.css" />
-    <link rel="stylesheet" href="<?=base_url();?>assets/vendor/fonts/flag-icons.css" />
+    <link rel="stylesheet" href="<?=asset_url('vendor/fonts/fontawesome.css');?>" />
+    <link rel="stylesheet" href="<?=asset_url('vendor/fonts/tabler-icons.css');?>" />
+    <link rel="stylesheet" href="<?=asset_url('vendor/fonts/flag-icons.css');?>" />
 
     <!-- Core CSS -->
-    <link rel="stylesheet" href="<?=base_url();?>assets/vendor/css/rtl/core.css" />
-    <link rel="stylesheet" href="<?=base_url();?>assets/vendor/css/rtl/theme-default.css" />
-    <link rel="stylesheet" href="<?=base_url();?>assets/css/demo.css" />
+    <link rel="stylesheet" href="<?=asset_url('vendor/css/rtl/core.css');?>" />
+    <link rel="stylesheet" href="<?=asset_url('vendor/css/rtl/theme-default.css');?>" />
+    <link rel="stylesheet" href="<?=asset_url('css/demo.css');?>" />
 
     <!-- Vendors CSS -->
-    <link rel="stylesheet" href="<?=base_url();?>assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.css" />
-    <link rel="stylesheet" href="<?=base_url();?>assets/vendor/libs/node-waves/node-waves.css" />
-    <link rel="stylesheet" href="<?=base_url();?>assets/vendor/libs/typeahead-js/typeahead.css" />
+    <link rel="stylesheet" href="<?=asset_url('vendor/libs/perfect-scrollbar/perfect-scrollbar.css');?>" />
+    <link rel="stylesheet" href="<?=asset_url('vendor/libs/node-waves/node-waves.css');?>" />
+    <link rel="stylesheet" href="<?=asset_url('vendor/libs/typeahead-js/typeahead.css');?>" />
 
     <!-- Page CSS -->
 
     <!-- Helpers -->
-    <script src="<?=base_url();?>assets/vendor/js/helpers.js"></script>
+    <script src="<?=asset_url('vendor/js/helpers.js');?>"></script>
 
     <!--! Template customizer & Theme config files MUST be included after core stylesheets and helpers.js in the <head> section -->
     <!--? Config:  Mandatory theme config file contain global vars & default theme options, Set your preferred theme option in this file.  -->
-    <script src="<?=base_url();?>assets/js/config.js"></script>
+    <script src="<?=asset_url('js/config.js');?>"></script>
   </head>
 
   <body>
@@ -176,17 +176,17 @@
 
     <!-- Core JS -->
     <!-- build:js assets/vendor/js/core.js -->
-    <script src="<?=base_url();?>assets/vendor/libs/jquery/jquery.js"></script>
-    <script src="<?=base_url();?>assets/vendor/libs/popper/popper.js"></script>
-    <script src="<?=base_url();?>assets/vendor/js/bootstrap.js"></script>
-    <script src="<?=base_url();?>assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.js"></script>
-    <script src="<?=base_url();?>assets/vendor/libs/node-waves/node-waves.js"></script>
+    <script src="<?=asset_url('vendor/libs/jquery/jquery.js');?>"></script>
+    <script src="<?=asset_url('vendor/libs/popper/popper.js');?>"></script>
+    <script src="<?=asset_url('vendor/js/bootstrap.js');?>"></script>
+    <script src="<?=asset_url('vendor/libs/perfect-scrollbar/perfect-scrollbar.js');?>"></script>
+    <script src="<?=asset_url('vendor/libs/node-waves/node-waves.js');?>"></script>
 
-    <script src="<?=base_url();?>assets/vendor/libs/hammer/hammer.js"></script>
-    <script src="<?=base_url();?>assets/vendor/libs/i18n/i18n.js"></script>
-    <script src="<?=base_url();?>assets/vendor/libs/typeahead-js/typeahead.js"></script>
+    <script src="<?=asset_url('vendor/libs/hammer/hammer.js');?>"></script>
+    <script src="<?=asset_url('vendor/libs/i18n/i18n.js');?>"></script>
+    <script src="<?=asset_url('vendor/libs/typeahead-js/typeahead.js');?>"></script>
 
-    <script src="<?=base_url();?>assets/vendor/js/menu.js"></script>
+    <script src="<?=asset_url('vendor/js/menu.js');?>"></script>
     <!-- endbuild -->
 
     <!-- Main JS -->

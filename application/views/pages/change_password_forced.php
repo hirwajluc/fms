@@ -13,16 +13,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/fonts/fontawesome.css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/fonts/tabler-icons.css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/css/rtl/core.css" class="template-customizer-core-css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/css/rtl/theme-default.css" class="template-customizer-theme-css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/css/demo.css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/css/pages/page-auth.css" />
-  <script src="<?=base_url();?>assets/vendor/js/helpers.js"></script>
-  <script src="<?=base_url();?>assets/vendor/js/template-customizer.js"></script>
-  <script src="<?=base_url();?>assets/js/config.js"></script>
+  <link rel="stylesheet" href="<?=asset_url('vendor/fonts/fontawesome.css');?>" />
+  <link rel="stylesheet" href="<?=asset_url('vendor/fonts/tabler-icons.css');?>" />
+  <link rel="stylesheet" href="<?=asset_url('vendor/css/rtl/core.css');?>" class="template-customizer-core-css" />
+  <link rel="stylesheet" href="<?=asset_url('vendor/css/rtl/theme-default.css');?>" class="template-customizer-theme-css" />
+  <link rel="stylesheet" href="<?=asset_url('css/demo.css');?>" />
+  <link rel="stylesheet" href="<?=asset_url('vendor/libs/perfect-scrollbar/perfect-scrollbar.css');?>" />
+  <link rel="stylesheet" href="<?=asset_url('vendor/css/pages/page-auth.css');?>" />
+  <script src="<?=asset_url('vendor/js/helpers.js');?>"></script>
+  <script src="<?=asset_url('vendor/js/template-customizer.js');?>"></script>
+  <script src="<?=asset_url('js/config.js');?>"></script>
   <link rel="stylesheet" href="<?=base_url();?>assets/css/fms-brand.css?v=<?=filemtime(FCPATH . 'assets/css/fms-brand.css');?>" />
 </head>
 <body>
@@ -118,13 +118,13 @@
     </div>
   </div>
 
-  <script src="<?=base_url();?>assets/vendor/libs/jquery/jquery.js"></script>
-  <script src="<?=base_url();?>assets/vendor/libs/popper/popper.js"></script>
-  <script src="<?=base_url();?>assets/vendor/js/bootstrap.js"></script>
-  <script src="<?=base_url();?>assets/vendor/libs/perfect-scrollbar/perfect-scrollbar.js"></script>
-  <script src="<?=base_url();?>assets/vendor/js/menu.js"></script>
+  <script src="<?=asset_url('vendor/libs/jquery/jquery.js');?>"></script>
+  <script src="<?=asset_url('vendor/libs/popper/popper.js');?>"></script>
+  <script src="<?=asset_url('vendor/js/bootstrap.js');?>"></script>
+  <script src="<?=asset_url('vendor/libs/perfect-scrollbar/perfect-scrollbar.js');?>"></script>
+  <script src="<?=asset_url('vendor/js/menu.js');?>"></script>
   <script src="<?=base_url();?>assets/js/main.js?v=<?=filemtime(FCPATH.'assets/js/main.js');?>"></script>
-  <script src="<?=base_url();?>assets/js/pages-auth.js"></script>
+  <script src="<?=asset_url('js/pages-auth.js');?>"></script>
   <script>
     document.getElementById('formChangePassword').addEventListener('submit', function(e){
       var p = document.getElementById('new_password').value;

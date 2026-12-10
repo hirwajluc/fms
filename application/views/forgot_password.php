@@ -12,13 +12,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/fonts/tabler-icons.css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/css/rtl/core.css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/css/rtl/theme-default.css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/css/demo.css" />
-  <link rel="stylesheet" href="<?=base_url();?>assets/vendor/css/pages/page-auth.css" />
-  <script src="<?=base_url();?>assets/vendor/js/helpers.js"></script>
-  <script src="<?=base_url();?>assets/js/config.js"></script>
+  <link rel="stylesheet" href="<?=asset_url('vendor/fonts/tabler-icons.css');?>" />
+  <link rel="stylesheet" href="<?=asset_url('vendor/css/rtl/core.css');?>" />
+  <link rel="stylesheet" href="<?=asset_url('vendor/css/rtl/theme-default.css');?>" />
+  <link rel="stylesheet" href="<?=asset_url('css/demo.css');?>" />
+  <link rel="stylesheet" href="<?=asset_url('vendor/css/pages/page-auth.css');?>" />
+  <script src="<?=asset_url('vendor/js/helpers.js');?>"></script>
+  <script src="<?=asset_url('js/config.js');?>"></script>
   <link rel="stylesheet" href="<?=base_url();?>assets/css/fms-brand.css?v=<?=filemtime(FCPATH . 'assets/css/fms-brand.css');?>" />
 </head>
 <body>
@@ -98,8 +98,8 @@
     </div>
   </div>
 
-  <script src="<?=base_url();?>assets/vendor/libs/jquery/jquery.js"></script>
-  <script src="<?=base_url();?>assets/vendor/libs/popper/popper.js"></script>
-  <script src="<?=base_url();?>assets/vendor/js/bootstrap.js"></script>
+  <script src="<?=asset_url('vendor/libs/jquery/jquery.js');?>"></script>
+  <script src="<?=asset_url('vendor/libs/popper/popper.js');?>"></script>
+  <script src="<?=asset_url('vendor/js/bootstrap.js');?>"></script>
 </body>
 </html>

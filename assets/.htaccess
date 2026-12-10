@@ -1,0 +1,28 @@
+# Faster pages: compress text files and let browsers keep the theme files.
+#
+# The pages link CSS and JS with ?v=<file time> (asset_url() in
+# application/helpers/asset_helper.php). When a file changes its URL changes,
+# so browsers fetch the new file at once even though they cache for 30 days.
+# Every block is optional: a server without the module skips it.
+
+# Scripts are compressed under both of their names (servers that compress
+# only "application/javascript" skipped the FMS scripts, sent as "text/javascript").
+<IfModule mod_mime.c>
+    AddType application/javascript .js
+</IfModule>
+<IfModule mod_deflate.c>
+    <IfModule mod_filter.c>
+        AddOutputFilterByType DEFLATE text/css text/javascript application/javascript application/json image/svg+xml text/plain font/ttf font/otf application/vnd.ms-fontobject
+    </IfModule>
+</IfModule>
+
+# Uploaded and private files are not here: they are blocked by the .htaccess
+# of their own folder and sent by the application instead.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(css|js|woff2?|ttf|otf|eot)$">
+        Header set Cache-Control "public, max-age=2592000"
+    </FilesMatch>
+    <FilesMatch "\.(svg|png|jpe?g|gif|ico|webp)$">
+        Header set Cache-Control "public, max-age=604800"
+    </FilesMatch>
+</IfModule>

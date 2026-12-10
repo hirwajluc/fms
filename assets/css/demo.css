@@ -38,6 +38,22 @@
 .layout-navbar-fixed .layout-wrapper:not(.layout-horizontal):not(.layout-without-menu) .layout-page {
   padding-top: 78px !important;
 }
+/* FMS: show the horizontal menu with the page, not after it.
+   The menu sits right below the navbar only when .layout-page has a top
+   padding equal to the navbar height. helpers.js first writes
+   "padding-top: 0px !important" while the page loads and sets the real
+   height only after every script has loaded, so the page showed first, with
+   the menu hidden behind the navbar. This rule wins over the 0px (!important
+   and a stronger selector) and uses the same value helpers.js sets later:
+   3.875rem is the navbar height (.layout-navbar). Large screens only, like
+   helpers.js; small screens use the side menu. */
+@media (min-width: 1200px) {
+  html.layout-menu-fixed .layout-navbar-full .layout-page,
+  html.layout-menu-fixed-offcanvas .layout-navbar-full .layout-page {
+    padding-top: 3.875rem !important;
+  }
+}
+
 /* Navbar page z-index issue solution */
 .content-wrapper .navbar {
   z-index: auto;
