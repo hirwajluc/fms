@@ -92,7 +92,7 @@
                   <div id="signatureFeedback" role="status" aria-live="polite"></div>
 
                   <p class="text-muted small">
-                    Your signature is added to the timesheets you submit<?=$signs_approvals ? ', and to the timesheets and expenses you approve' : '';?>.
+                    Your signature is added to the timesheets you submit<?=$signs_approvals ? ', to the timesheets and expenses you approve, and to the timesheet and expense reports you generate' : '';?>.
                     Timesheets you submitted before adding a signature show your current one.
                   </p>
 
@@ -107,6 +107,30 @@
                   <label class="form-label" for="signatureInput">Upload a signature</label>
                   <input type="file" class="form-control" id="signatureInput" accept="image/png,image/jpeg" />
                   <div class="form-text">PNG or JPG, up to 2 MB. Sign on white paper and take a clear photo, or use a PNG with a transparent background.</div>
+
+                  <?php if($signs_approvals): ?>
+                  <div class="mt-4" id="signatureDetails">
+                    <div class="fw-semibold mb-1">Printed under your signature</div>
+                    <div class="text-muted small mb-3">On the timesheets and expenses you approve and the reports you generate.</div>
+                    <div class="row g-3">
+                      <div class="col-md-6">
+                        <label class="form-label" for="signatureName">Full name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control signature-detail" id="signatureName" maxlength="100" required
+                               placeholder="e.g., John Doe" value="<?=htmlspecialchars($signature_details['signature_name'], ENT_QUOTES);?>" />
+                      </div>
+                      <div class="col-md-6">
+                        <label class="form-label" for="signaturePosition">Position / title <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control signature-detail" id="signaturePosition" maxlength="100" required
+                               placeholder="e.g., Project Coordinator" value="<?=htmlspecialchars($signature_details['position'], ENT_QUOTES);?>" />
+                      </div>
+                      <div class="col-md-6">
+                        <label class="form-label" for="signatureOrganization">Organization</label>
+                        <input type="text" class="form-control signature-detail" id="signatureOrganization" maxlength="150"
+                               placeholder="e.g., GREATER Project" value="<?=htmlspecialchars($signature_details['organization'], ENT_QUOTES);?>" />
+                      </div>
+                    </div>
+                  </div>
+                  <?php endif; ?>
 
                   <div class="d-flex flex-wrap gap-2 mt-3">
                     <button type="button" class="btn btn-primary" id="signatureSave" disabled>
@@ -200,6 +224,24 @@ $(function(){
   var savedSignature = $('#signatureImage').attr('hidden') ? '' : $('#signatureImage').attr('src');
   var previewUrl = null;
 
+  // Name, position and organization printed under the signature (approvers only)
+  var $details = $('.signature-detail');
+  function detailValues(){
+    return {
+      signature_name: $.trim($('#signatureName').val() || ''),
+      position:       $.trim($('#signaturePosition').val() || ''),
+      organization:   $.trim($('#signatureOrganization').val() || '')
+    };
+  }
+  var savedDetails = JSON.stringify(detailValues());
+  function detailsChanged(){
+    return $details.length > 0 && JSON.stringify(detailValues()) !== savedDetails;
+  }
+  function updateSaveButton(){
+    $('#signatureSave').prop('disabled', !($('#signatureInput').val() || detailsChanged()));
+  }
+  $details.on('input', updateSaveButton);
+
   function showSignature(url){
     $('#signatureImage').attr('src', url || '').prop('hidden', !url);
     $('#signatureEmpty').prop('hidden', !!url);
@@ -213,19 +255,19 @@ $(function(){
   $('#signatureInput').on('change', function(){
     clearPreview();
     var file = this.files[0];
-    if(!file){ showSignature(savedSignature); $('#signatureSave').prop('disabled', true); return; }
+    if(!file){ showSignature(savedSignature); updateSaveButton(); return; }
     if(!/^image\/(png|jpeg)$/.test(file.type)){
       showFeedback('danger', 'ti-alert-circle', 'Only PNG or JPG images can be used as a signature.', '#signatureFeedback');
-      this.value = ''; showSignature(savedSignature); $('#signatureSave').prop('disabled', true); return;
+      this.value = ''; showSignature(savedSignature); updateSaveButton(); return;
     }
     if(file.size > 2 * 1024 * 1024){
       showFeedback('danger', 'ti-alert-circle', 'The image is too large (max 2 MB).', '#signatureFeedback');
-      this.value = ''; showSignature(savedSignature); $('#signatureSave').prop('disabled', true); return;
+      this.value = ''; showSignature(savedSignature); updateSaveButton(); return;
     }
     previewUrl = URL.createObjectURL(file);
     showSignature(previewUrl);
     $('#signatureFeedback').empty();
-    $('#signatureSave').prop('disabled', false);
+    updateSaveButton();
   });
 
   function sendSignature(formData, $button){
@@ -245,23 +287,40 @@ $(function(){
       }
       clearPreview();
       $('#signatureInput').val('');
-      $('#signatureSave').prop('disabled', true);
       savedSignature = res.removed ? '' : res.preview_url;
       showSignature(savedSignature);
       $('#signatureRemove').prop('hidden', !savedSignature);
+      if(res.details){
+        $('#signatureName').val(res.details.signature_name);
+        $('#signaturePosition').val(res.details.position);
+        $('#signatureOrganization').val(res.details.organization);
+        savedDetails = JSON.stringify(detailValues());
+      }
       showFeedback('success', 'ti-circle-check', res.message, '#signatureFeedback');
     }).fail(function(){
       showFeedback('danger', 'ti-alert-circle', 'Could not save your signature. Please try again.', '#signatureFeedback');
     }).always(function(){
-      $button.prop('disabled', $button.is('#signatureSave') && !$('#signatureInput').val());
+      if($button.is('#signatureSave')){ updateSaveButton(); } else { $button.prop('disabled', false); }
     });
   }
 
   $('#signatureSave').on('click', function(){
     var file = $('#signatureInput')[0].files[0];
-    if(!file){ return; }
+    if(!file && !detailsChanged()){ return; }
+    if(!file && !savedSignature){
+      showFeedback('danger', 'ti-alert-circle', 'Please choose an image of your signature.', '#signatureFeedback'); return;
+    }
     var formData = new FormData();
-    formData.append('signature', file);
+    if(file){ formData.append('signature', file); }
+    if($details.length){
+      var d = detailValues();
+      if(!d.signature_name || !d.position){
+        showFeedback('danger', 'ti-alert-circle', 'Full name and position are required.', '#signatureFeedback'); return;
+      }
+      formData.append('signature_name', d.signature_name);
+      formData.append('position', d.position);
+      formData.append('organization', d.organization);
+    }
     sendSignature(formData, $(this));
   });
 

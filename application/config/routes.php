@@ -103,8 +103,7 @@ $route['updateStaff/(:num)'] = 'fms/updateStaff/$1';
 $route['deleteStaff/(:num)'] = 'fms/deleteStaff/$1';
 
 // Settings routes
-$route['reportSignatures'] = 'fms/reportSignatures';
-$route['saveSignature'] = 'fms/saveSignature';
+$route['reportSignatures'] = 'fms/reportSignatures'; // old page: now Settings > My Signature
 
 // Profile routes
 $route['profile']         = 'fms/profile';

@@ -3008,104 +3008,18 @@ class Fms extends CI_Controller {
 
 	// ==================== END MONTHLY FINANCIAL REPORTS ====================
 
-	// ==================== REPORT SIGNATURES MANAGEMENT ====================
+	// ==================== REPORT SIGNATURES ====================
 
+	/**
+	 * The old Report Signatures page. Each user has one signature, managed on
+	 * the Settings page (with the name, position and organization printed
+	 * under it), so old links and bookmarks go there.
+	 */
 	public function reportSignatures(){
-		// Coordinators, admins, and super admins can manage signatures
-		if(!$this->auth_manager->is_super_admin() && !$this->auth_manager->is_admin() && !$this->auth_manager->is_coordinator()){
-			show_error('Access Denied: You do not have permission to manage report signatures.', 403);
-		}
-
-		$this->data['title'] = "FMS - Report Signatures";
-
-		// Get current user's signature
-		$user_id = $this->session->userdata('fms_user_id');
-		$this->data['current_signature'] = $this->fmsm_enhanced->get_signature_by_user_id($user_id);
-
-		$this->load->view('pages/reportsignatures', $this->data);
+		redirect('settings#signature');
 	}
 
-	public function saveSignature(){
-		// Coordinators, admins, and super admins can manage signatures
-		if(!$this->auth_manager->is_super_admin() && !$this->auth_manager->is_admin() && !$this->auth_manager->is_coordinator()){
-			show_error('Access Denied: You do not have permission to manage report signatures.', 403);
-		}
-
-		// Get current user ID
-		$user_id = $this->session->userdata('fms_user_id');
-
-		// Validate inputs
-		$signature_name = $this->input->post('signature_name');
-		$position = $this->input->post('position');
-		$organization = $this->input->post('organization');
-
-		if(empty($signature_name) || empty($position)){
-			$this->session->set_flashdata('error', 'Name and position are required.');
-			redirect('reportSignatures');
-			return;
-		}
-
-		// Get existing signature to check if file exists
-		$existing_signature = $this->fmsm_enhanced->get_signature_by_user_id($user_id);
-		$signature_file = isset($existing_signature['signature_file']) ? $existing_signature['signature_file'] : '';
-
-		// Handle file upload if provided
-		if(isset($_FILES['signature_file']) && $_FILES['signature_file']['error'] == 0){
-			// Validate file type
-			$file_type = $_FILES['signature_file']['type'];
-			$file_extension = strtolower(pathinfo($_FILES['signature_file']['name'], PATHINFO_EXTENSION));
-
-			if($file_extension != 'png' || $file_type != 'image/png'){
-				$this->session->set_flashdata('error', 'Only PNG images are allowed for signatures.');
-				redirect('reportSignatures');
-				return;
-			}
-
-			// Create signatures directory if it doesn't exist
-			$signatures_dir = FCPATH . 'assets/signatures/';
-			if(!is_dir($signatures_dir)){
-				mkdir($signatures_dir, 0777, true);
-			}
-
-			// The old image is kept: timesheets and expenses approved with it still show it
-
-			// Generate unique filename
-			$signature_file = 'signature_' . $user_id . '_' . time() . '.png';
-			$file_path = $signatures_dir . $signature_file;
-
-			// Move uploaded file
-			if(!move_uploaded_file($_FILES['signature_file']['tmp_name'], $file_path)){
-				$this->session->set_flashdata('error', 'Failed to upload signature file.');
-				redirect('reportSignatures');
-				return;
-			}
-		} else if(empty($signature_file)){
-			// No file uploaded and no existing file
-			$this->session->set_flashdata('error', 'Signature image is required.');
-			redirect('reportSignatures');
-			return;
-		}
-
-		// Save signature configuration in system_settings table
-		$signature_key = 'report_signature_' . $user_id;
-		$signature_value = json_encode([
-			'user_id' => $user_id,
-			'signature_name' => $signature_name,
-			'position' => $position,
-			'organization' => $organization,
-			'signature_file' => $signature_file
-		]);
-
-		if($this->fmsm_enhanced->save_setting($signature_key, $signature_value, 'json', 'Report signature configuration for user ' . $user_id)){
-			$this->session->set_flashdata('success', 'Signature saved successfully.');
-		} else {
-			$this->session->set_flashdata('error', 'Failed to save signature configuration.');
-		}
-
-		redirect('reportSignatures');
-	}
-
-	// ==================== END REPORT SIGNATURES MANAGEMENT ====================
+	// ==================== END REPORT SIGNATURES ====================
 
 	// ============================================================
 	// PROTECTED FILES – expense receipts, generated reports, signatures
@@ -3188,7 +3102,7 @@ class Fms extends CI_Controller {
 		$this->send_private_file(FCPATH . 'assets/reports/' . $token . '.pdf', $reports[$token]);
 	}
 
-	/** The signed-in user's own report signature image (Report Signatures page) */
+	/** The signed-in user's own signature image (Settings page) */
 	public function mySignature(){
 		$signature = $this->fmsm_enhanced->get_signature_by_user_id($this->session->userdata('fms_user_id'));
 		if(empty($signature['signature_file'])){
@@ -3198,9 +3112,46 @@ class Fms extends CI_Controller {
 	}
 
 	/**
-	 * Upload or remove the signed-in user's signature (Settings page). It goes on
-	 * the timesheets they submit; coordinators and admins also sign approvals and
-	 * reports with it. Earlier images are kept for what was already signed.
+	 * Whether the signed-in user signs approvals and reports: coordinators,
+	 * admins and Super Admins. Their name, position and organization are
+	 * printed under their signature there.
+	 */
+	private function signs_approvals(){
+		return $this->auth_manager->is_admin() || $this->auth_manager->is_coordinator();
+	}
+
+	/**
+	 * Name, position and organization printed under a user's signature: the
+	 * saved ones, else what the staff record gives (name, position or role
+	 * label, partner).
+	 */
+	private function signature_details($user_id, $saved){
+		$saved = is_array($saved) ? $saved : array();
+		if(!empty($saved['signature_name'])){
+			return array(
+				'signature_name' => (string)$saved['signature_name'],
+				'position'       => isset($saved['position']) ? (string)$saved['position'] : '',
+				'organization'   => isset($saved['organization']) ? (string)$saved['organization'] : ''
+			);
+		}
+		$user = $this->fmsm_enhanced->get_user_by_id($user_id);
+		if(!$user){
+			return array('signature_name' => '', 'position' => '', 'organization' => '');
+		}
+		return array(
+			'signature_name' => $this->person_name($user),
+			'position'       => !empty($user['position']) ? (string)$user['position'] : ucwords(str_replace('_', ' ', (string)$user['role_name'])),
+			'organization'   => isset($user['partner_name']) ? (string)$user['partner_name'] : ''
+		);
+	}
+
+	/**
+	 * Save or remove the signed-in user's signature (Settings page, the only
+	 * place signatures are managed). It goes on the timesheets they submit.
+	 * Coordinators and admins also sign approvals and reports with it, and set
+	 * the name, position and organization printed under it. A new image is
+	 * optional when only those details change. Earlier images are kept for
+	 * what was already signed.
 	 */
 	public function updateMySignature(){
 		header('Content-Type: application/json');
@@ -3224,48 +3175,70 @@ class Fms extends CI_Controller {
 			echo json_encode(['success' => true, 'removed' => true, 'message' => 'Signature removed. New timesheets will not be signed.']); return;
 		}
 
+		// Details printed under the signature: only for those who sign approvals and reports
+		$details = NULL;
+		if($this->signs_approvals() && $this->input->post('signature_name') !== NULL){
+			$details = array(
+				'signature_name' => trim((string)$this->input->post('signature_name')),
+				'position'       => trim((string)$this->input->post('position')),
+				'organization'   => trim((string)$this->input->post('organization'))
+			);
+			if($details['signature_name'] === '' || $details['position'] === ''){
+				echo json_encode(['success' => false, 'message' => 'Full name and position are required.']); return;
+			}
+			if(mb_strlen($details['signature_name']) > 100 || mb_strlen($details['position']) > 100 || mb_strlen($details['organization']) > 150){
+				echo json_encode(['success' => false, 'message' => 'Name and position can be up to 100 characters, organization up to 150.']); return;
+			}
+		}
+
 		$upload = isset($_FILES['signature']) ? $_FILES['signature'] : NULL;
-		if(!$upload || $upload['error'] !== UPLOAD_ERR_OK){
+		$has_upload = $upload && $upload['error'] !== UPLOAD_ERR_NO_FILE;
+		if(!$has_upload && ($details === NULL || empty($existing['signature_file']))){
 			echo json_encode(['success' => false, 'message' => 'Please choose an image of your signature.']); return;
 		}
-		if($upload['size'] > 2 * 1024 * 1024){
-			echo json_encode(['success' => false, 'message' => 'The image is too large (max 2 MB).']); return;
-		}
-		// Judge the file by its content, not its name or the browser's label
-		$info  = @getimagesize($upload['tmp_name']);
-		$types = array(IMAGETYPE_PNG => 'png', IMAGETYPE_JPEG => 'jpg');
-		if(!$info || !isset($types[$info[2]]) || $info[0] < 1 || $info[1] < 1 || $info[0] > 6000 || $info[1] > 6000){
-			echo json_encode(['success' => false, 'message' => 'Only PNG or JPG images can be used as a signature.']); return;
+
+		$file = isset($existing['signature_file']) ? (string)$existing['signature_file'] : '';
+		if($has_upload){
+			if($upload['error'] !== UPLOAD_ERR_OK){
+				echo json_encode(['success' => false, 'message' => 'The image could not be uploaded. Please try again.']); return;
+			}
+			if($upload['size'] > 2 * 1024 * 1024){
+				echo json_encode(['success' => false, 'message' => 'The image is too large (max 2 MB).']); return;
+			}
+			// Judge the file by its content, not its name or the browser's label
+			$info  = @getimagesize($upload['tmp_name']);
+			$types = array(IMAGETYPE_PNG => 'png', IMAGETYPE_JPEG => 'jpg');
+			if(!$info || !isset($types[$info[2]]) || $info[0] < 1 || $info[1] < 1 || $info[0] > 6000 || $info[1] > 6000){
+				echo json_encode(['success' => false, 'message' => 'Only PNG or JPG images can be used as a signature.']); return;
+			}
+
+			$dir = FCPATH . 'assets/signatures/';
+			if(!is_dir($dir)){
+				mkdir($dir, 0755, TRUE);
+			}
+			$file = 'signature_' . $user_id . '_' . time() . '.' . $types[$info[2]];
+			if(!move_uploaded_file($upload['tmp_name'], $dir . $file)){
+				echo json_encode(['success' => false, 'message' => 'Could not save the image. Please try again.']); return;
+			}
 		}
 
-		$dir = FCPATH . 'assets/signatures/';
-		if(!is_dir($dir)){
-			mkdir($dir, 0755, TRUE);
-		}
-		$file = 'signature_' . $user_id . '_' . time() . '.' . $types[$info[2]];
-		if(!move_uploaded_file($upload['tmp_name'], $dir . $file)){
-			echo json_encode(['success' => false, 'message' => 'Could not save the image. Please try again.']); return;
-		}
-
-		// First signature: name, position and organization come from the staff record
-		if(empty($existing['signature_name'])){
-			$user = $this->fmsm_enhanced->get_user_by_id($user_id);
-			$existing['signature_name'] = $user ? $this->person_name($user) : '';
-			$existing['position']       = $user ? (string)($user['position'] ?: ucwords(str_replace('_', ' ', (string)$user['role_name']))) : '';
-			$existing['organization']   = $user ? (string)$user['partner_name'] : '';
-		}
+		// The details sent, else the saved ones, else the staff record's
+		$existing = array_merge($existing, $details !== NULL ? $details : $this->signature_details($user_id, $existing));
 		$existing['user_id']        = $user_id;
 		$existing['signature_file'] = $file;
 
 		if(!$this->fmsm_enhanced->save_setting($key, json_encode($existing), 'json', 'Signature for user ' . $user_id)){
 			echo json_encode(['success' => false, 'message' => 'Could not save your signature. Please try again.']); return;
 		}
-		$this->fmsm_enhanced->log_activity($user_id, 'update_signature', 'user', $user_id, 'Signature updated');
+		$this->fmsm_enhanced->log_activity($user_id, 'update_signature', 'user', $user_id, $has_upload ? 'Signature updated' : 'Signature details updated');
 
 		echo json_encode([
 			'success'     => true,
-			'message'     => 'Signature saved. It will be added to the timesheets you submit.',
-			'preview_url' => base_url('mySignature') . '?v=' . substr(md5($file), 0, 8)
+			'message'     => $has_upload
+				? ($this->signs_approvals() ? 'Signature saved. It will be added to what you submit, approve and generate from now on.' : 'Signature saved. It will be added to the timesheets you submit.')
+				: 'Signature details saved. They will be printed under your signature from now on.',
+			'preview_url' => base_url('mySignature') . '?v=' . substr(md5($file), 0, 8),
+			'details'     => $this->signs_approvals() ? $this->signature_details($user_id, $existing) : NULL
 		]);
 	}
 
@@ -4088,7 +4061,8 @@ class Fms extends CI_Controller {
 
 		$signature = $this->user_signature_path($user_id);
 		$this->data['signature_url'] = $signature ? base_url('mySignature') . '?v=' . substr(md5($signature), 0, 8) : '';
-		$this->data['signs_approvals'] = $this->auth_manager->is_admin() || $this->auth_manager->is_coordinator();
+		$this->data['signs_approvals'] = $this->signs_approvals();
+		$this->data['signature_details'] = $this->signature_details($user_id, $this->fmsm_enhanced->get_signature_by_user_id($user_id));
 
 		$this->load->view('pages/settings', $this->data);
 	}

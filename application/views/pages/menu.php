@@ -121,14 +121,8 @@
                     <ul class="menu-sub">
                       <li class="menu-item <?=($this->router->fetch_method()=='settings')?'active':'';?>">
                         <a href="<?=base_url('settings');?>" class="menu-link">
-                          <i class="menu-icon tf-icons ti ti-mail"></i>
-                          <div data-i18n="EmailNotifications">Email Notifications</div>
-                        </a>
-                      </li>
-                      <li class="menu-item <?=($this->router->fetch_method()=='reportSignatures')?'active':'';?>">
-                        <a href="<?=base_url('reportSignatures');?>" class="menu-link">
-                          <i class="menu-icon tf-icons ti ti-arrow-right"></i>
-                          <div data-i18n="ReportSignatures">Report Signatures</div>
+                          <i class="menu-icon tf-icons ti ti-adjustments"></i>
+                          <div>Notifications &amp; Signature</div>
                         </a>
                       </li>
                       <?php if($this->auth_manager->can_access_forex()): ?>
