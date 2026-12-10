@@ -59,7 +59,13 @@ class Login extends CI_Controller {
 
 			log_message('info', 'Successful login for user: ' . $email);
 
-			// Redirect to dashboard
+			// Back to the deliverable page that asked them to log in (only that kind of page),
+			// otherwise to the dashboard
+			$next = $this->session->userdata('fms_after_login');
+			$this->session->unset_userdata('fms_after_login');
+			if(is_string($next) && preg_match('#^deliverables(/D[0-9]+(\.[0-9]+){0,2})?$#', $next)){
+				redirect($next);
+			}
 			redirect('/');
 		}else{
 			// Increment login attempts

@@ -146,6 +146,19 @@ $route['downloadForexTemplate']      = 'fms/downloadForexTemplate';
 // Logout
 $route['logout'] = 'fms/logout';
 
+// Project Deliverables (private: Super Admins and the people they share a deliverable with)
+$route['deliverables']                          = 'deliverables/index';
+$route['deliverables/file/(:num)']              = 'deliverables/file/$1';
+$route['deliverables/zip/(D[0-9.]+)']           = 'deliverables/zip/$1';
+$route['deliverables/upload']                   = 'deliverables/upload';
+$route['deliverables/deleteFiles']              = 'deliverables/deleteFiles';
+$route['deliverables/save']                     = 'deliverables/save';
+$route['deliverables/grant']                    = 'deliverables/grant';
+$route['deliverables/createViewer']             = 'deliverables/createViewer';
+$route['deliverables/revoke']                   = 'deliverables/revoke';
+$route['deliverables/accountStatus']            = 'deliverables/accountStatus';
+$route['deliverables/(D[0-9.]+)']               = 'deliverables/view/$1';
+
 // Forgot password
 $route['forgotPassword']        = 'login/forgotPassword';
 $route['processForgotPassword'] = 'login/processForgotPassword';

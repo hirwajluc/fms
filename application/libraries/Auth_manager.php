@@ -15,6 +15,8 @@ class Auth_manager {
     const ROLE_ADMIN = 'admin';
     const ROLE_COORDINATOR = 'institution_coordinator';
     const ROLE_MEMBER = 'member';
+    // Accounts that may open only the deliverables a Super Admin shared with them
+    const ROLE_DELIVERABLE_VIEWER = 'deliverable_viewer';
 
     public function __construct(){
         $this->CI =& get_instance();
@@ -90,6 +92,34 @@ class Auth_manager {
      */
     public function is_member(){
         return $this->has_role(self::ROLE_MEMBER);
+    }
+
+    /**
+     * Check if user is a Deliverable Viewer (deliverables shared with them, nothing else)
+     */
+    public function is_deliverable_viewer(){
+        return $this->has_role(self::ROLE_DELIVERABLE_VIEWER);
+    }
+
+    private $deliverables_menu = NULL;
+
+    /**
+     * Show "Deliverables" in the menu: Super Admins, Deliverable Viewers, and anyone a
+     * deliverable was shared with. (The menu only helps: every deliverable page checks access itself.)
+     */
+    public function can_see_deliverables_menu(){
+        if($this->deliverables_menu === NULL){
+            if($this->is_super_admin() || $this->is_deliverable_viewer()){
+                $this->deliverables_menu = TRUE;
+            } elseif(!$this->is_logged_in()){
+                $this->deliverables_menu = FALSE;
+            } else {
+                $this->CI->load->model('Deliverables_model', 'dlv');
+                $this->deliverables_menu = $this->CI->dlv->ready()
+                    && $this->CI->dlv->count_for_user($this->CI->session->userdata('fms_user_id')) > 0;
+            }
+        }
+        return $this->deliverables_menu;
     }
 
     /**
@@ -284,7 +314,8 @@ class Auth_manager {
             self::ROLE_SUPER_ADMIN => 'Super Administrator',
             self::ROLE_ADMIN => 'Administrator',
             self::ROLE_COORDINATOR => 'Institution Coordinator',
-            self::ROLE_MEMBER => 'Member'
+            self::ROLE_MEMBER => 'Member',
+            self::ROLE_DELIVERABLE_VIEWER => 'Deliverable Viewer'
         );
 
         return isset($role_names[$role]) ? $role_names[$role] : ucfirst($role);

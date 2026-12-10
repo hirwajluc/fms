@@ -26,6 +26,9 @@ assets/signatures/*
 assets/otherfiles/*
 !assets/otherfiles/.gitkeep
 !assets/otherfiles/.htaccess
+assets/deliverables/*
+!assets/deliverables/.gitkeep
+!assets/deliverables/.htaccess
 
 # IDE and OS files
 .vscode/

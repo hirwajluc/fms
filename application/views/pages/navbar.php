@@ -56,6 +56,7 @@
                     <li>
                       <div class="dropdown-divider"></div>
                     </li>
+                    <?php if(!$this->auth_manager->is_deliverable_viewer()): ?>
                     <li>
                       <a class="dropdown-item" href="<?=base_url('profile');?>">
                         <i class="ti ti-user-check me-2 ti-sm"></i>
@@ -68,6 +69,7 @@
                         <span class="align-middle">Settings</span>
                       </a>
                     </li>
+                    <?php endif; ?>
                     
                     <li>
                       <div class="dropdown-divider"></div>

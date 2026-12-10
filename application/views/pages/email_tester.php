@@ -68,6 +68,7 @@
                         <option value="account_created">Account Created (welcome + temp password)</option>
                         <option value="password_reset">Password Reset (forgot password)</option>
                         <option value="password_changed">Password Changed (confirmation)</option>
+                        <option value="deliverable_shared">Deliverable Shared (new viewer account + temp password)</option>
                       </optgroup>
                       <optgroup label="Timesheets">
                         <option value="timesheet_submitted">Timesheet Submitted (admin notification)</option>
@@ -117,6 +118,11 @@
                           <td><span class="badge bg-label-primary">account_created</span></td>
                           <td>New user account created by admin</td>
                           <td>New user</td>
+                        </tr>
+                        <tr>
+                          <td><span class="badge bg-label-primary">deliverable_shared</span></td>
+                          <td>Super Admin shares a deliverable (and creates a viewer account)</td>
+                          <td>The person given access</td>
                         </tr>
                         <tr>
                           <td><span class="badge bg-label-warning">password_reset</span></td>

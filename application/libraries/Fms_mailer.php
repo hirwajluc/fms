@@ -50,6 +50,42 @@ class Fms_mailer {
         return $this->_send($to_email, $full_name, $subject, $body);
     }
 
+    /**
+     * A deliverable was shared with someone (read only). With $plain_password, a Deliverable Viewer
+     * account was just created for them: the email also carries the temporary password.
+     */
+    public function deliverable_shared($to_email, $full_name, $deliverable, $url, $plain_password = NULL){
+        $label   = $deliverable['code'] . ' ' . $deliverable['title'];
+        $subject = 'GREATER deliverable shared with you – ' . $label;
+
+        $rows = [
+            'Deliverable' => htmlspecialchars($label),
+            'Link'        => '<a href="' . htmlspecialchars($url) . '" style="color:#696cff;">' . htmlspecialchars($url) . '</a>',
+            'Log in with' => htmlspecialchars($to_email),
+        ];
+        if($plain_password !== NULL){
+            $rows['Temporary Password'] = '<span style="font-family:monospace;font-size:15px;font-weight:700;letter-spacing:2px;background:#f5f5ff;padding:3px 10px;border-radius:4px;">' . htmlspecialchars($plain_password) . '</span>';
+        }
+        $intro = "Hello <strong>" . htmlspecialchars($full_name) . "</strong>,<br><br>
+             The GREATER project has shared <strong>" . htmlspecialchars($label) . "</strong> with you on the
+             <strong>GREATER File Management System</strong>. You can view and download its report and materials.";
+        $note = $plain_password !== NULL
+            ? $this->_alert_box('⚠ This is a temporary password: you will set your own at first login. Your account opens only the deliverables shared with you. Do not share the password.', '#FF9800')
+            : $this->_alert_box('Log in with your usual GREATER FMS password.', '#696cff');
+
+        $body = $this->_wrap(
+            'Deliverable shared with you',
+            '#696cff',
+            '📁 ' . htmlspecialchars($deliverable['code']),
+            $intro,
+            $this->_info_table($rows) . $note,
+            'Open ' . htmlspecialchars($deliverable['code']),
+            $url
+        );
+
+        return $this->_send($to_email, $full_name, $subject, $body);
+    }
+
     /** Password changed voluntarily from profile */
     public function password_changed($to_email, $full_name){
         $subject = 'Your GREATER FMS Password Was Changed';

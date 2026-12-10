@@ -12,6 +12,34 @@ class Fms extends CI_Controller {
 		parent::__construct();
 		// Use Auth Manager for authentication
 		$this->auth_manager->require_login();
+
+		// Deliverable Viewers may open only the deliverables shared with them (Deliverables
+		// controller). Every page of this controller is closed to them, except setting their
+		// own password and logging out.
+		if($this->auth_manager->is_deliverable_viewer()){
+			$method = $this->router->fetch_method();
+			if($method === 'index'){
+				redirect('deliverables');
+			}
+			if(!in_array($method, array('changePassword', 'processChangePassword', 'logout'), TRUE)){
+				show_error('Access Denied: your account can only open the deliverables shared with you.', 403, 'Access Denied');
+			}
+		}
+	}
+
+	/**
+	 * Deliverable Viewer accounts are created and managed on a deliverable's Access panel
+	 * (Super Admins only); the user form cannot edit them, because their role is not one of its roles.
+	 */
+	private function refuse_deliverable_viewer_edit($person){
+		if(($person['role_name'] ?? '') !== Auth_manager::ROLE_DELIVERABLE_VIEWER){
+			return;
+		}
+		if(!$this->auth_manager->is_super_admin()){
+			show_error('Access Denied: You cannot edit this user.', 403);
+		}
+		$this->session->set_flashdata('error', 'Deliverable Viewer accounts are managed on the deliverable page, under Access.');
+		redirect('deliverables');
 	}
 
 	public function index(){
@@ -2375,6 +2403,7 @@ class Fms extends CI_Controller {
 		if(!$this->can_manage_person($person['partner_id'], $person['role_id'], $person['user_id'])){
 			show_error('Access Denied: You cannot edit this user.', 403);
 		}
+		$this->refuse_deliverable_viewer_edit($person);
 		$this->show_person_form('edit_user', $person);
 	}
 
@@ -2387,6 +2416,7 @@ class Fms extends CI_Controller {
 		if(!$this->can_manage_person($person['partner_id'], $person['role_id'], $person['user_id'])){
 			show_error('Access Denied: You cannot edit this user.', 403);
 		}
+		$this->refuse_deliverable_viewer_edit($person);
 
 		// Nobody changes their own role or account status
 		$self = (int)$person['user_id'] === (int)$this->session->userdata('fms_user_id');
@@ -4196,6 +4226,8 @@ class Fms extends CI_Controller {
 		switch($type){
 			case 'account_created':
 				$ok = $this->fms_mailer->account_created($to, 'John Doe', 'Temp@1234', 'Member'); break;
+			case 'deliverable_shared':
+				$ok = $this->fms_mailer->deliverable_shared($to, 'John Doe', ['code' => 'D5.1', 'title' => 'Training Material'], base_url('deliverables/D5.1'), 'Temp@1234'); break;
 			case 'timesheet_submitted':
 				$ok = $this->fms_mailer->timesheet_submitted($mock_ts, 'Jane Smith', [$to]); break;
 			case 'timesheets_submitted':

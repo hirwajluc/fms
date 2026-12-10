@@ -1,9 +1,19 @@
 <aside id="layout-menu" class="layout-menu-horizontal menu-horizontal menu bg-menu-theme flex-grow-0">
               <div class="container-xxl d-flex h-100">
                 <ul class="menu-inner">
+                  <?php $fms_in_deliverables = $this->router->fetch_class() === 'deliverables'; ?>
+                  <?php if($this->auth_manager->is_deliverable_viewer()): ?>
+                  <!-- Deliverable Viewers: the deliverables shared with them, nothing else -->
+                  <li class="menu-item active">
+                    <a href="<?=base_url('deliverables');?>" class="menu-link">
+                      <i class="menu-icon tf-icons ti ti-file-certificate"></i>
+                      <div>Project Deliverables</div>
+                    </a>
+                  </li>
+                  <?php else: ?>
                   <!-- ==================== HOME ==================== -->
                   <!-- Available to: All Roles -->
-                  <li class="menu-item <?=($this->router->fetch_method()=='index')?'active':'';?>">
+                  <li class="menu-item <?=(!$fms_in_deliverables && $this->router->fetch_method()=='index')?'active':'';?>">
                     <a href="<?=base_url();?>" class="menu-link">
                       <i class="menu-icon tf-icons ti ti-smart-home"></i>
                       <div data-i18n="Home">Home</div>
@@ -84,6 +94,17 @@
                   </li>
                   <?php endif; ?>
 
+                  <!-- ==================== DELIVERABLES ==================== -->
+                  <!-- Super Admins, and anyone a deliverable was shared with -->
+                  <?php if($this->auth_manager->can_see_deliverables_menu()): ?>
+                  <li class="menu-item <?=$fms_in_deliverables ? 'active' : '';?>">
+                    <a href="<?=base_url('deliverables');?>" class="menu-link">
+                      <i class="menu-icon tf-icons ti ti-file-certificate"></i>
+                      <div>Deliverables</div>
+                    </a>
+                  </li>
+                  <?php endif; ?>
+
                   <!-- ==================== SETTINGS SECTION ==================== -->
                   <!-- Settings menu visible to Coordinators, Admins, and Super Admins -->
                   <?php if($this->auth_manager->is_super_admin() || $this->auth_manager->is_admin() || $this->auth_manager->is_coordinator()): ?>
@@ -136,6 +157,7 @@
                       <div data-i18n="Settings">Settings</div>
                     </a>
                   </li>
+                  <?php endif; ?>
                   <?php endif; ?>
                 </ul>
               </div>
