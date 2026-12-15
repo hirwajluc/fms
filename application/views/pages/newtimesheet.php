@@ -258,6 +258,7 @@
                               <i class="ti ti-calendar me-1 text-primary"></i><span id="monthSplitTitle"></span>
                             </div>
                             <div id="monthSplitList" class="d-flex flex-wrap gap-2"></div>
+                            <div id="monthSplitNote" class="small mt-2" style="display: none;"></div>
                             <div class="form-check mt-3 mb-0" id="replaceExistingBox" style="display: none;">
                               <input class="form-check-input" type="checkbox" name="replace_existing" value="1" id="replaceExisting" />
                               <label class="form-check-label" for="replaceExisting" id="replaceExistingLabel"></label>
@@ -360,30 +361,69 @@
       return labels.length > 1 ? labels.slice(0, -1).join(', ') + ' and ' + labels[labels.length - 1] : (labels[0] || '');
     }
 
+    // Each entry keeps its table row, so rows that are already recorded can be marked
     function currentEntries() {
       if ($('input[name="entry_mode"]:checked').val() === 'excel') {
-        return excelEntries.map(function(e) { return { date: e.date_raw, hours: parseFloat(e.hours) || 0 }; });
+        return excelEntries.map(function(e, i) {
+          return { date: e.date_raw, hours: parseFloat(e.hours) || 0, wp: e.work_package_code, $row: $('#excelPreview tbody tr[data-idx="' + i + '"]') };
+        });
       }
       const list = [];
       $('#entriesBody tr').each(function() {
         list.push({
           date: $(this).find('input[name="entry_date[]"]').val(),
-          hours: parseFloat($(this).find('.entry-hours').val()) || 0
+          hours: parseFloat($(this).find('.entry-hours').val()) || 0,
+          wp: $(this).find('select[name="entry_work_package[]"]').val(),
+          $row: $(this)
         });
       });
       return list;
     }
 
+    // Two entries are the same when date, work package and hours match (as the server checks)
+    function entryKey(date, wp, hours) {
+      let w = String(wp || '').trim().toUpperCase();
+      const m = w.match(/^WP\s*(\d+)/);
+      if (m) w = 'WP' + parseInt(m[1], 10);
+      return String(date || '').slice(0, 10) + '|' + w + '|' + (Math.round(hours * 100) / 100).toFixed(2);
+    }
+
+    // Splits a month's entries into those its timesheet already has and the new ones
+    function splitRecorded(entries, recordedKeys) {
+      const have = {};
+      recordedKeys.forEach(function(k) { have[k] = (have[k] || 0) + 1; });
+      const result = { recorded: [], added: [] };
+      entries.forEach(function(e) {
+        const k = entryKey(e.date, e.wp, e.hours);
+        if (have[k]) { have[k]--; result.recorded.push(e); } else { result.added.push(e); }
+      });
+      return result;
+    }
+
+    function markRow(entry, cls, text) {
+      if (!entry.$row || !entry.$row.length) return;
+      entry.$row.addClass(cls);
+      const $cell = entry.$row.find('input[name="entry_date[]"]').closest('td');
+      ($cell.length ? $cell : entry.$row.children('td').first())
+        .append($('<span class="badge ts-mark ms-2 text-wrap"></span>').addClass(cls === 'table-danger' ? 'bg-label-danger' : 'bg-label-secondary').text(text));
+    }
+
     function groupByMonth(entries) {
       const hours = {};
+      const byMonth = {};
       entries.forEach(function(e) {
         if (!(e.hours > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) return;
         const key = e.date.slice(0, 7);
         hours[key] = (hours[key] || 0) + e.hours;
+        (byMonth[key] = byMonth[key] || []).push(e);
       });
       return Object.keys(hours).sort().map(function(key) {
-        return { key: key, label: MONTH_NAMES[parseInt(key.slice(5), 10) - 1] + ' ' + key.slice(0, 4), hours: hours[key] };
+        return { key: key, label: MONTH_NAMES[parseInt(key.slice(5), 10) - 1] + ' ' + key.slice(0, 4), hours: hours[key], entries: byMonth[key] };
       });
+    }
+
+    function sumHours(entries) {
+      return entries.reduce(function(total, e) { return total + e.hours; }, 0);
     }
 
     function targetUserId() {
@@ -391,15 +431,17 @@
       return chosen > 0 ? chosen : ownUserId;
     }
 
-    // Shows the period and which monthly timesheet(s) will be created. A month that already has a timesheet
-    // can be replaced if that one is not approved yet (tick "Replace"); an approved one blocks the submit.
+    // Shows the period and what happens to each month. A month with no timesheet gets a new one.
+    // In a month that has one, entries it already has are skipped and the new ones are added to it
+    // (or, with "Replace" ticked, these entries replace it). An approved timesheet is never changed.
     function refreshPeriod() {
-      const months = groupByMonth(currentEntries());
+      const entries = currentEntries();
+      const months = groupByMonth(entries);
       const taken = takenMonths[targetUserId()] || {};
-      const approved = [];
-      const replaceable = [];
       const $list = $('#monthSplitList').empty();
       const $replace = $('#replaceExisting');
+
+      $('#excelPreview tbody tr, #entriesBody tr').removeClass('table-secondary table-danger').find('.ts-mark').remove();
 
       if (!months.length) {
         $('#periodDisplay').val('');
@@ -414,56 +456,82 @@
         ? months[0].label
         : months[0].label + ' – ' + months[months.length - 1].label + ' (' + months.length + ' months)');
       $('#monthSplitTitle').text(months.length === 1
-        ? 'These entries make one timesheet'
-        : 'These entries make ' + months.length + ' timesheets, one per month');
+        ? 'These entries are for one month'
+        : 'These entries cover ' + months.length + ' months, one timesheet per month');
 
-      months.forEach(function(m) {
-        const existing = taken[m.key];
-        if (existing && existing.status === 'approved') {
-          approved.push(m.label);
-          $list.append($('<a class="badge bg-label-danger text-wrap text-start mw-100" target="_blank" rel="noopener" title="Open it"></a>')
-            .attr('href', baseUrl + 'viewTimesheet/' + existing.id)
-            .text(m.label + ' · already approved'));
-        } else if (existing) {
-          replaceable.push(m);
-          $list.append($('<a class="badge bg-label-warning text-wrap text-start mw-100" target="_blank" rel="noopener" title="Open the existing timesheet"></a>')
-            .attr('href', baseUrl + 'editTimesheet/' + existing.id)
-            .text(m.label + ' · ' + formatHours(m.hours) + ' h · replaces the ' + existing.status + ' timesheet'));
-        } else {
-          $list.append($('<span class="badge bg-label-primary text-wrap text-start mw-100"></span>').text(m.label + ' · ' + formatHours(m.hours) + ' h'));
-        }
-      });
-
-      // The tick is for the months named next to it: a new month to replace clears it
+      // "Replace" is offered for months whose timesheet is not approved; the tick is for the months
+      // named next to it, so another month to replace clears it
+      const replaceable = months.filter(function(m) { return taken[m.key] && taken[m.key].status !== 'approved'; });
       const replaceKeys = replaceable.map(function(m) { return m.key; }).join(',');
       if ($replace.data('keys') !== replaceKeys) {
         $replace.prop('checked', false).data('keys', replaceKeys);
       }
       if (replaceable.length) {
-        const labels = joinLabels(replaceable.map(function(m) { return m.label; }));
         $('#replaceExistingLabel').text('Replace the existing ' + (replaceable.length === 1 ? 'timesheet for ' : 'timesheets for ')
-          + labels + ' with these entries (they are submitted again)');
+          + joinLabels(replaceable.map(function(m) { return m.label; })) + ' with all these entries, instead of adding only the new ones');
         $('#replaceExistingBox').show();
       } else {
         $('#replaceExistingBox').hide();
       }
+      const replacing = replaceable.length > 0 && $replace.prop('checked');
 
-      const waiting = replaceable.length && !$replace.prop('checked');
-      let warning = '';
-      if (approved.length) {
-        warning = (approved.length === 1
-          ? 'The timesheet for ' + approved[0] + ' is already approved, so it cannot be changed.'
-          : 'The timesheets for ' + joinLabels(approved) + ' are already approved, so they cannot be changed.')
-          + ' Remove those dates here.';
+      let changes = 0;
+      let recorded = 0;
+      let toSubmit = 0;
+      const notAdded = [];
+      months.forEach(function(m) {
+        const existing = taken[m.key];
+        if (!existing) {
+          changes++;
+          toSubmit += m.entries.length;
+          $list.append($('<span class="badge bg-label-primary text-wrap text-start mw-100" title="A new timesheet"></span>')
+            .text(m.label + ' · ' + formatHours(m.hours) + ' h'));
+          return;
+        }
+        const changeable = existing.status !== 'approved';
+        const $chip = $('<a class="badge text-wrap text-start mw-100" target="_blank" rel="noopener"></a>')
+          .attr('href', baseUrl + (changeable ? 'editTimesheet/' : 'viewTimesheet/') + existing.id)
+          .attr('title', 'Open the existing timesheet');
+        if (changeable && replacing) {
+          changes++;
+          toSubmit += m.entries.length;
+          $list.append($chip.addClass('bg-label-warning').text(m.label + ' · ' + formatHours(m.hours) + ' h · replaces the ' + existing.status + ' timesheet'));
+          return;
+        }
+        const split = splitRecorded(m.entries, existing.entries || []);
+        recorded += split.recorded.length;
+        split.recorded.forEach(function(e) { markRow(e, 'table-secondary', 'Already recorded'); });
+        if (!split.added.length) {
+          $list.append($chip.addClass('bg-label-secondary').text(m.label + ' · already recorded'));
+          return;
+        }
+        const n = split.added.length + (split.added.length === 1 ? ' new entry' : ' new entries');
+        if (!changeable) {
+          notAdded.push(m.label + ' is already approved, so its ' + n + ' cannot be added');
+          split.added.forEach(function(e) { markRow(e, 'table-danger', 'Not added: month approved'); });
+          $list.append($chip.addClass('bg-label-danger').text(m.label + ' · approved · ' + n + ' not added'));
+          return;
+        }
+        changes++;
+        toSubmit += split.added.length;
+        $list.append($chip.addClass('bg-label-info').text(m.label + ' · +' + n + ' (' + formatHours(sumHours(split.added)) + ' h) · added to the '
+          + existing.status + ' timesheet'));
+      });
+
+      if (recorded) {
+        $('#monthSplitNote').addClass('text-body').text((recorded === 1 ? '1 entry is' : recorded + ' entries are')
+          + ' already recorded, so ' + (recorded === 1 ? 'it is' : 'they are') + ' skipped (marked "Already recorded").'
+          + (toSubmit ? ' ' + (toSubmit === 1 ? '1 entry' : toSubmit + ' entries') + ' will be submitted.' : '')).show();
+      } else {
+        $('#monthSplitNote').hide().text('');
       }
-      if (waiting) {
-        warning += (warning ? ' ' : '') + (replaceable.length === 1
-          ? replaceable[0].label + ' already has a timesheet.'
-          : joinLabels(replaceable.map(function(m) { return m.label; })) + ' already have timesheets.')
-          + ' Tick "Replace" to overwrite ' + (replaceable.length === 1 ? 'it' : 'them') + ' with these entries, or remove those dates here.';
+
+      let warning = notAdded.length ? notAdded.join('. ') + '.' : '';
+      if (!changes) {
+        warning += (warning ? ' ' : '') + 'There is nothing new to add.';
       }
       $('#monthSplitWarning').text(warning).toggle(warning !== '');
-      $('#submitTimesheet').prop('disabled', approved.length > 0 || waiting);
+      $('#submitTimesheet').prop('disabled', changes === 0);
       $('#monthSplit').show();
     }
 
@@ -480,7 +548,7 @@
 
       // Add initial entry for manual mode
       addEntry();
-      $('#entriesBody').on('input change', 'input', refreshPeriod);
+      $('#entriesBody').on('input change', 'input, select', refreshPeriod);
 
       // Handle mode toggle
       $('input[name="entry_mode"]').on('change', function() {
@@ -686,8 +754,8 @@
       html += '<tbody>';
 
       let totalHours = 0;
-      entries.forEach(function(entry) {
-        html += '<tr>';
+      entries.forEach(function(entry, index) {
+        html += '<tr data-idx="' + index + '">';
         html += '<td>' + escapeHtml(entry.date) + '</td>';
         html += '<td>' + escapeHtml(entry.hours) + '</td>';
         html += '<td>' + escapeHtml(entry.work_package) + '</td>';

@@ -157,12 +157,19 @@ class Fms extends CI_Controller {
 			}
 		}
 
-		// Months that already have a timesheet, per person, so the form can say so before submitting
+		// Months that already have a timesheet, per person, with the entries already recorded
+		// in them, so the form can show what is new before submitting
+		$rows = $this->fmsm_enhanced->get_timesheet_months($user_ids);
+		$keys = array();
+		foreach($this->fmsm_enhanced->get_timesheet_entry_rows(array_column($rows, 'timesheet_id')) as $d){
+			$keys[(int)$d['timesheet_id']][] = $this->timesheet_entry_key($d['date'], $d['work_package'], $d['hours']);
+		}
 		$taken = array();
-		foreach($this->fmsm_enhanced->get_timesheet_months($user_ids) as $row){
+		foreach($rows as $row){
 			$taken[(int)$row['user_id']][sprintf('%04d-%02d', $row['year'], $row['month'])] = array(
-				'id'     => (int)$row['timesheet_id'],
-				'status' => $row['status'],
+				'id'      => (int)$row['timesheet_id'],
+				'status'  => $row['status'],
+				'entries' => $keys[(int)$row['timesheet_id']] ?? array(),
 			);
 		}
 		$this->data['taken_months'] = $taken;
@@ -599,56 +606,72 @@ class Fms extends CI_Controller {
 			return;
 		}
 
-		// A month that already has a timesheet is never submitted twice. If it is
-		// not approved yet and "Replace" was ticked, these entries replace its own.
-		$existing = $this->taken_timesheet_months($user_id);
-		$clash    = array_intersect_key($months, $existing);
-		$replace  = array();
-		if($clash){
-			$approved = array();
-			foreach($clash as $key => $m){
-				if($existing[$key]['status'] === 'approved'){
-					$approved[] = $m['label'];
-				}
+		// A month that already has a timesheet is never submitted twice. Entries it
+		// already has (same date, work package and hours) are skipped; the new ones
+		// are added to it and it is resubmitted. "Replace" overwrites it with these
+		// entries instead. An approved timesheet is never changed.
+		$existing       = $this->taken_timesheet_months($user_id);
+		$replace_ticked = $this->input->post('replace_existing') === '1';
+		$plan           = array();
+		$recorded       = 0;
+		$not_added      = array();
+		foreach($months as $key => $m){
+			if(!isset($existing[$key])){
+				$plan[$key] = array('action' => 'create');
+				continue;
 			}
-			if($approved){
-				$this->session->set_flashdata('error', (count($approved) === 1
-					? 'The timesheet for ' . $approved[0] . ' is already approved, so it cannot be replaced.'
-					: 'The timesheets for ' . $this->join_labels($approved) . ' are already approved, so they cannot be replaced.')
-					. ' Remove those dates here. Nothing was saved.');
+			$old = $this->fmsm_enhanced->get_timesheet_by_id($existing[$key]['id']);
+			if(!$old || !$this->can_view_timesheet($old)){
+				$this->session->set_flashdata('error', 'You cannot change the timesheet for ' . $m['label'] . '. Nothing was saved.');
 				redirect('newTimesheet');
 				return;
 			}
-			$labels = array_column($clash, 'label');
-			if($this->input->post('replace_existing') !== '1'){
-				$this->session->set_flashdata('error', (count($labels) === 1
-					? 'There is already a timesheet for ' . $labels[0] . '. '
-					: 'There are already timesheets for ' . $this->join_labels($labels) . '. ')
-					. 'Tick "Replace" to replace it with these entries, change the existing one, or remove those dates here. Nothing was saved.');
-				redirect('newTimesheet');
-				return;
+			$details = $this->fmsm_enhanced->get_timesheet_details($old['timesheet_id']);
+			$changeable = $this->can_change_timesheet($old);
+			if($changeable && $replace_ticked){
+				$plan[$key] = array('action' => 'replace', 'timesheet' => $old);
+				continue;
 			}
-			foreach($clash as $key => $m){
-				$old = $this->fmsm_enhanced->get_timesheet_by_id($existing[$key]['id']);
-				if(!$old || !$this->can_change_timesheet($old)){
-					$this->session->set_flashdata('error', 'You cannot replace the timesheet for ' . $m['label'] . '. Nothing was saved.');
-					redirect('newTimesheet');
-					return;
-				}
-				$replace[$key] = $old;
+			$split = $this->split_recorded_entries($m['entries'], $details);
+			$recorded += count($split['recorded']);
+			if(!$split['new']){
+				continue;
 			}
+			if(!$changeable){
+				$not_added[$m['label']] = count($split['new']);
+				continue;
+			}
+			$plan[$key] = array('action' => 'add', 'timesheet' => $old, 'details' => $details, 'new' => $split['new']);
+		}
+
+		$approved_note = '';
+		foreach($not_added as $label => $n){
+			$approved_note .= ' ' . $n . ($n === 1 ? ' entry' : ' entries') . ' for ' . $label . ' could not be added because that timesheet is already approved.';
+		}
+		if(!$plan){
+			$this->session->set_flashdata('error', ($recorded ? $recorded . ($recorded === 1 ? ' entry is' : ' entries are') . ' already recorded. ' : '')
+				. 'There is nothing new to add.' . $approved_note . ' Nothing was saved.');
+			redirect('newTimesheet');
+			return;
 		}
 
 		// Signed with the staff member's signature from Settings, if they have one
 		$signature = $this->user_signature_path($user_id);
 		$now = date('Y-m-d H:i:s');
-		$created = array();
+		$touched = array();
+		$failed  = FALSE;
 
 		$this->db->trans_start();
-		foreach($months as $key => $m){
-			if(isset($replace[$key])){
-				$this->rewrite_timesheet($replace[$key], $m, $this->input->post('staff_category'), $now);
-				$created[] = (int)$replace[$key]['timesheet_id'];
+		foreach($plan as $key => $step){
+			$m = $months[$key];
+			if($step['action'] === 'replace'){
+				$this->rewrite_timesheet($step['timesheet'], $m, $this->input->post('staff_category'), $now);
+				$touched[] = (int)$step['timesheet']['timesheet_id'];
+				continue;
+			}
+			if($step['action'] === 'add'){
+				$this->add_timesheet_entries($step['timesheet'], $step['details'], $step['new'], $now);
+				$touched[] = (int)$step['timesheet']['timesheet_id'];
 				continue;
 			}
 			$timesheet_data = array(
@@ -667,17 +690,18 @@ class Fms extends CI_Controller {
 			}
 			$timesheet_id = $this->fmsm_enhanced->create_timesheet($timesheet_data);
 			if(!$timesheet_id){
+				$failed = TRUE;
 				break;
 			}
 			foreach($m['entries'] as $entry){
 				$entry['timesheet_id'] = $timesheet_id;
 				$this->fmsm_enhanced->save_timesheet_detail($entry);
 			}
-			$created[] = $timesheet_id;
+			$touched[] = $timesheet_id;
 		}
 		$this->db->trans_complete();
 
-		if($this->db->trans_status() === FALSE || count($created) !== count($months)){
+		if($failed || $this->db->trans_status() === FALSE){
 			$this->session->set_flashdata('error', 'Failed to save timesheet to database.');
 			redirect('newTimesheet');
 			return;
@@ -685,7 +709,7 @@ class Fms extends CI_Controller {
 
 		// Notify coordinators and admins: one email for the whole submission
 		$rows = array();
-		foreach($created as $id){
+		foreach($touched as $id){
 			$row = $this->fmsm_enhanced->get_timesheet_by_id($id);
 			if($row) $rows[] = $row;
 		}
@@ -699,12 +723,37 @@ class Fms extends CI_Controller {
 			$this->fms_mailer->timesheets_submitted($rows, $submitter_name, $recipients);
 		}
 
-		$labels   = array_column($months, 'label');
-		$replaced = array_column(array_intersect_key($months, $replace), 'label');
-		$this->session->set_flashdata('success', (count($labels) === 1
-			? 'Timesheet for ' . $labels[0] . ' submitted and pending approval.'
-			: count($labels) . ' monthly timesheets submitted (' . $labels[0] . ' to ' . end($labels) . ') and pending approval.')
-			. ($replaced ? ' ' . $this->join_labels($replaced) . ' replaced the earlier ' . (count($replaced) === 1 ? 'timesheet' : 'timesheets') . '.' : ''));
+		// Say what happened to each month
+		$created = $replaced = $added = array();
+		foreach($plan as $key => $step){
+			$label = $months[$key]['label'];
+			if($step['action'] === 'create'){
+				$created[] = $label;
+			} elseif($step['action'] === 'replace'){
+				$replaced[] = $label;
+			} else {
+				$n = count($step['new']);
+				$added[] = $n . ' new ' . ($n === 1 ? 'entry' : 'entries') . ' to ' . $label;
+			}
+		}
+		$message = array();
+		if($created){
+			$message[] = count($created) === 1
+				? 'Timesheet for ' . $created[0] . ' submitted and pending approval.'
+				: (count($created) <= 3
+					? 'Timesheets for ' . $this->join_labels($created) . ' submitted and pending approval.'
+					: count($created) . ' monthly timesheets submitted (' . $created[0] . ' to ' . end($created) . ') and pending approval.');
+		}
+		if($added){
+			$message[] = 'Added ' . $this->join_labels($added) . ' (resubmitted for approval).';
+		}
+		if($replaced){
+			$message[] = $this->join_labels($replaced) . ' replaced the earlier ' . (count($replaced) === 1 ? 'timesheet' : 'timesheets') . '.';
+		}
+		if($recorded){
+			$message[] = $recorded . ($recorded === 1 ? ' entry was' : ' entries were') . ' already recorded and skipped.';
+		}
+		$this->session->set_flashdata('success', implode(' ', $message) . $approved_note);
 		redirect('timesheets');
 	}
 
@@ -3356,6 +3405,71 @@ class Fms extends CI_Controller {
 			$entry['timesheet_id'] = $id;
 			$this->fmsm_enhanced->save_timesheet_detail($entry);
 		}
+	}
+
+	/**
+	 * Add new daily entries to an existing (not approved) timesheet and resubmit
+	 * it, keeping its entries. $details are its current entries. Call inside a
+	 * transaction.
+	 */
+	private function add_timesheet_entries($timesheet, $details, $entries, $now){
+		$id    = (int)$timesheet['timesheet_id'];
+		$total = 0;
+		foreach($details as $d){
+			$total += (float)$d['hours'];
+		}
+		foreach($entries as $entry){
+			$entry['timesheet_id'] = $id;
+			$this->fmsm_enhanced->save_timesheet_detail($entry);
+			$total += (float)$entry['hours'];
+		}
+		$timesheet_data = array(
+			'total_hours'  => round($total, 2),
+			'status'       => 'submitted',
+			'submitted_at' => $now
+		);
+		$signature = $this->user_signature_path($timesheet['user_id']);
+		if($signature){
+			$timesheet_data['signature_image'] = $signature;
+			$timesheet_data['signature_date']  = $now;
+		}
+		$this->fmsm_enhanced->update_timesheet($id, $timesheet_data);
+	}
+
+	/**
+	 * What makes two daily entries the same: date, work package and hours
+	 * (the comment is not compared). The New Timesheet page builds the same key.
+	 */
+	private function timesheet_entry_key($date, $work_package, $hours){
+		$wp = strtoupper(trim((string)$work_package));
+		if(preg_match('/^WP\s*(\d+)/', $wp, $m)){
+			$wp = 'WP' . (int)$m[1];
+		}
+		return substr(trim((string)$date), 0, 10) . '|' . $wp . '|' . number_format(round((float)$hours, 2), 2, '.', '');
+	}
+
+	/**
+	 * Splits a month's entries into those its timesheet already has and the new
+	 * ones. Each recorded entry matches one entry here, so a day entered twice
+	 * in the file but recorded once counts once as recorded.
+	 */
+	private function split_recorded_entries($entries, $details){
+		$have = array();
+		foreach($details as $d){
+			$k = $this->timesheet_entry_key($d['date'], $d['work_package'], $d['hours']);
+			$have[$k] = ($have[$k] ?? 0) + 1;
+		}
+		$new = $recorded = array();
+		foreach($entries as $e){
+			$k = $this->timesheet_entry_key($e['date'], $e['work_package'], $e['hours']);
+			if(!empty($have[$k])){
+				$have[$k]--;
+				$recorded[] = $e;
+			} else {
+				$new[] = $e;
+			}
+		}
+		return array('new' => $new, 'recorded' => $recorded);
 	}
 
 	/** A user's current signature as a path under assets/, or NULL if they have none */

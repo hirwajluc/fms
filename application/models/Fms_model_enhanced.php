@@ -487,6 +487,17 @@ class Fms_model_enhanced extends CI_Model{
                        ->get('timesheets')->result_array();
     }
 
+    /** Date, work package and hours of every daily entry in these timesheets */
+    public function get_timesheet_entry_rows($timesheet_ids){
+        $timesheet_ids = array_values(array_unique(array_filter(array_map('intval', (array)$timesheet_ids))));
+        if(!$timesheet_ids){
+            return array();
+        }
+        return $this->db->select('timesheet_id, date, work_package, hours')
+                       ->where_in('timesheet_id', $timesheet_ids)
+                       ->get('timesheet_details')->result_array();
+    }
+
     public function get_timesheet_by_month($user_id, $year, $month){
         return $this->db->where('user_id', $user_id)
                        ->where('year', $year)
