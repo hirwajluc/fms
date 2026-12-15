@@ -77,7 +77,11 @@
               <?php if($timesheet['status'] == 'rejected' && !empty($timesheet['comments'])): ?>
               <div class="alert alert-warning">
                 <h6 class="alert-heading"><i class="ti ti-alert-triangle me-1"></i> Rejection Comments:</h6>
-                <p class="mb-0"><?=$timesheet['comments'];?></p>
+                <p class="mb-0"><?=nl2br(htmlspecialchars($timesheet['comments']));?></p>
+              </div>
+              <?php elseif($timesheet['status'] == 'submitted'): ?>
+              <div class="alert alert-info">
+                <i class="ti ti-info-circle me-1"></i> This timesheet is waiting for approval. You can still change it: saving resubmits it.
               </div>
               <?php endif; ?>
 
@@ -137,9 +141,22 @@
                           <div class="form-text">Set by the dates of the entries. A timesheet covers one month.</div>
                         </div>
 
+                        <?php $templateFile = 'assets/templates/GREATER-Timesheet-Template.xlsx'; ?>
                         <div class="col-12">
-                          <h6 class="mt-2 fw-semibold">Daily Time Entries</h6>
+                          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                            <h6 class="mb-0 fw-semibold">Daily Time Entries</h6>
+                            <div class="d-flex flex-wrap gap-2">
+                              <a href="<?=base_url().$templateFile;?>?v=<?=filemtime(FCPATH.$templateFile);?>" class="btn btn-sm btn-outline-secondary" download="GREATER-Timesheet-Template.xlsx">
+                                <i class="ti ti-download me-1"></i> Excel template
+                              </a>
+                              <label class="btn btn-sm btn-outline-primary mb-0" for="excelImport" title="Fill the entries below from a GREATER Excel timesheet">
+                                <i class="ti ti-file-spreadsheet me-1"></i> Import from Excel
+                              </label>
+                              <input type="file" id="excelImport" accept=".xlsx,.xls" hidden />
+                            </div>
+                          </div>
                           <hr class="mt-2" />
+                          <div id="importFeedback" role="status" aria-live="polite"></div>
                         </div>
 
                         <!-- Manual Entry Section -->
@@ -181,13 +198,16 @@
                           <div class="alert mb-0" role="alert" id="monthNoteText"></div>
                         </div>
 
-                        <div class="col-12">
+                        <div class="col-12 d-flex flex-wrap gap-2">
                           <button type="submit" class="btn btn-primary" id="submitTimesheet">
-                            <i class="ti ti-save me-1"></i> Update & Resubmit Timesheet
+                            <i class="ti ti-device-floppy me-1"></i> Update & Resubmit Timesheet
                           </button>
                           <a href="<?=base_url();?>timesheets" class="btn btn-secondary">
                             <i class="ti ti-x me-1"></i> Cancel
                           </a>
+                          <button type="button" class="btn btn-outline-danger ms-sm-auto" id="deleteTimesheet">
+                            <i class="ti ti-trash me-1"></i> Delete timesheet
+                          </button>
                         </div>
                       </form>
                     </div>
@@ -260,6 +280,7 @@
     const baseUrl = <?=json_encode(base_url(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);?>;
     const originalKey = <?=json_encode(sprintf('%04d-%02d', $timesheet['year'], $timesheet['month']));?>;
     const originalLabel = <?=json_encode($period_label, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);?>;
+    const timesheetId = <?=(int)$timesheet['timesheet_id'];?>;
     const savedEntries = <?=json_encode(array_map(function($d){
       return array(
         'date'  => date('Y-m-d', strtotime($d['date'])),
@@ -280,7 +301,79 @@
       }
       $('#entriesBody').on('input change', 'input', refreshPeriod);
       refreshPeriod();
+
+      // Import from Excel: the GREATER template's rows replace the entries in the table, to check before saving
+      $('#excelImport').on('change', function() {
+        const input = this;
+        const file = input.files[0];
+        if (!file) return;
+        const formData = new FormData();
+        formData.append('excel_file', file);
+        showImport('info', 'ti-file-spreadsheet', 'Reading ' + file.name + '…');
+        $.ajax({
+          url: baseUrl + 'parseTimesheetExcel',
+          type: 'POST',
+          data: formData,
+          processData: false,
+          contentType: false,
+          dataType: 'json',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        }).done(function(res) {
+          if (!res.success || !res.entries || !res.entries.length) {
+            showImport('danger', 'ti-alert-circle', (res && res.message) || 'No days found in the Excel file.');
+            return;
+          }
+          const filled = $('#entriesBody tr').filter(function() {
+            return $(this).find('input[name="entry_date[]"]').val() || $(this).find('.entry-hours').val();
+          }).length;
+          if (filled && !confirm('Replace the ' + filled + ' ' + (filled === 1 ? 'entry' : 'entries') + ' in the table with the '
+              + res.entries.length + ' from ' + file.name + '?')) {
+            $('#importFeedback').empty();
+            return;
+          }
+          $('#entriesBody').empty();
+          entryCounter = 0;
+          res.entries.forEach(function(e) { addEntryWithData(e.date_raw, e.hours, e.work_package_code, e.comments || ''); });
+          const fileCategory = res.staff_info && res.staff_info.staff_category;
+          if (fileCategory && $('#staff_category option').filter(function() { return this.value === fileCategory; }).length) {
+            $('#staff_category').val(fileCategory);
+          }
+          refreshPeriod();
+          showImport('success', 'ti-circle-check', res.entries.length + ' ' + (res.entries.length === 1 ? 'entry' : 'entries')
+            + ' imported from ' + file.name + '. Check them below, then save. Nothing is saved until you do.');
+        }).fail(function(xhr) {
+          showImport('danger', 'ti-alert-circle', (xhr.responseJSON && xhr.responseJSON.message) || 'Could not read the Excel file. Please try again.');
+        }).always(function() {
+          input.value = '';
+        });
+      });
+
+      // Delete: the timesheet and its entries, so it can be submitted again
+      $('#deleteTimesheet').on('click', function() {
+        if (!confirm('Delete the timesheet for ' + originalLabel + '? It and all its daily entries are deleted. You can then submit it again from New Timesheet.')) return;
+        const $button = $(this).prop('disabled', true);
+        $.ajax({
+          url: baseUrl + 'deleteTimesheet/' + timesheetId,
+          type: 'POST',
+          dataType: 'json',
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        }).done(function(res) {
+          if (res.success) { window.location.href = res.redirect; return; }
+          alert(res.message);
+          $button.prop('disabled', false);
+        }).fail(function(xhr) {
+          alert((xhr.responseJSON && xhr.responseJSON.message) || 'Could not delete the timesheet. Please try again.');
+          $button.prop('disabled', false);
+        });
+      });
     });
+
+    function showImport(type, icon, message) {
+      $('#importFeedback').empty().append(
+        $('<div class="alert py-2 mb-3" role="alert"></div>').addClass('alert-' + type)
+          .append($('<i class="ti me-1"></i>').addClass(icon))
+          .append(document.createTextNode(message)));
+    }
 
     function joinLabels(labels) {
       return labels.length > 1 ? labels.slice(0, -1).join(', ') + ' and ' + labels[labels.length - 1] : (labels[0] || '');
@@ -313,7 +406,7 @@
         $('#periodDisplay').val(m.label);
         if (other) {
           problem = true;
-          const editable = other.status === 'draft' || other.status === 'rejected';
+          const editable = other.status !== 'approved';
           $note.addClass('alert-danger')
             .append(document.createTextNode('There is already another timesheet for ' + m.label + ' ('))
             .append($('<a target="_blank" rel="noopener"></a>')

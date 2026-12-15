@@ -73,6 +73,7 @@ $route['parseTimesheetExcel'] = 'fms/parseTimesheetExcel';
 $route['viewTimesheet/(:num)'] = 'fms/viewTimesheet/$1';
 $route['editTimesheet/(:num)'] = 'fms/editTimesheet/$1';
 $route['updateTimesheet/(:num)'] = 'fms/updateTimesheet/$1';
+$route['deleteTimesheet/(:num)'] = 'fms/deleteTimesheet/$1';
 $route['downloadTimesheetPDF/(:num)'] = 'fms/downloadTimesheetPDF/$1';
 $route['uploadTimesheetSignature'] = 'fms/uploadTimesheetSignature';
 $route['approveTimesheet/(:num)'] = 'fms/approveTimesheet/$1';

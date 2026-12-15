@@ -258,6 +258,10 @@
                               <i class="ti ti-calendar me-1 text-primary"></i><span id="monthSplitTitle"></span>
                             </div>
                             <div id="monthSplitList" class="d-flex flex-wrap gap-2"></div>
+                            <div class="form-check mt-3 mb-0" id="replaceExistingBox" style="display: none;">
+                              <input class="form-check-input" type="checkbox" name="replace_existing" value="1" id="replaceExisting" />
+                              <label class="form-check-label" for="replaceExisting" id="replaceExistingLabel"></label>
+                            </div>
                             <div id="monthSplitWarning" class="text-danger small mt-2" style="display: none;"></div>
                           </div>
                         </div>
@@ -387,16 +391,21 @@
       return chosen > 0 ? chosen : ownUserId;
     }
 
-    // Shows the period and which monthly timesheet(s) will be created; blocks months that already have one
+    // Shows the period and which monthly timesheet(s) will be created. A month that already has a timesheet
+    // can be replaced if that one is not approved yet (tick "Replace"); an approved one blocks the submit.
     function refreshPeriod() {
       const months = groupByMonth(currentEntries());
       const taken = takenMonths[targetUserId()] || {};
-      const clashes = [];
+      const approved = [];
+      const replaceable = [];
       const $list = $('#monthSplitList').empty();
+      const $replace = $('#replaceExisting');
 
       if (!months.length) {
         $('#periodDisplay').val('');
         $('#monthSplit').hide();
+        $replace.prop('checked', false);
+        $('#replaceExistingBox').hide();
         $('#submitTimesheet').prop('disabled', false);
         return;
       }
@@ -410,32 +419,57 @@
 
       months.forEach(function(m) {
         const existing = taken[m.key];
-        if (existing) {
-          clashes.push(m.label);
-          const editable = existing.status === 'draft' || existing.status === 'rejected';
-          $list.append($('<a class="badge bg-label-danger text-wrap text-start mw-100" target="_blank" rel="noopener"></a>')
-            .attr('href', baseUrl + (editable ? 'editTimesheet/' : 'viewTimesheet/') + existing.id)
-            .attr('title', editable ? 'Open it to change it' : 'Open it')
-            .text(m.label + ' · already has a timesheet (' + existing.status + ')'));
+        if (existing && existing.status === 'approved') {
+          approved.push(m.label);
+          $list.append($('<a class="badge bg-label-danger text-wrap text-start mw-100" target="_blank" rel="noopener" title="Open it"></a>')
+            .attr('href', baseUrl + 'viewTimesheet/' + existing.id)
+            .text(m.label + ' · already approved'));
+        } else if (existing) {
+          replaceable.push(m);
+          $list.append($('<a class="badge bg-label-warning text-wrap text-start mw-100" target="_blank" rel="noopener" title="Open the existing timesheet"></a>')
+            .attr('href', baseUrl + 'editTimesheet/' + existing.id)
+            .text(m.label + ' · ' + formatHours(m.hours) + ' h · replaces the ' + existing.status + ' timesheet'));
         } else {
           $list.append($('<span class="badge bg-label-primary text-wrap text-start mw-100"></span>').text(m.label + ' · ' + formatHours(m.hours) + ' h'));
         }
       });
 
-      if (clashes.length) {
-        $('#monthSplitWarning').text((clashes.length === 1
-          ? clashes[0] + ' already has a timesheet.'
-          : joinLabels(clashes) + ' already have timesheets.')
-          + ' Change the existing one instead, or remove those dates here.').show();
-      } else {
-        $('#monthSplitWarning').hide().text('');
+      // The tick is for the months named next to it: a new month to replace clears it
+      const replaceKeys = replaceable.map(function(m) { return m.key; }).join(',');
+      if ($replace.data('keys') !== replaceKeys) {
+        $replace.prop('checked', false).data('keys', replaceKeys);
       }
-      $('#submitTimesheet').prop('disabled', clashes.length > 0);
+      if (replaceable.length) {
+        const labels = joinLabels(replaceable.map(function(m) { return m.label; }));
+        $('#replaceExistingLabel').text('Replace the existing ' + (replaceable.length === 1 ? 'timesheet for ' : 'timesheets for ')
+          + labels + ' with these entries (they are submitted again)');
+        $('#replaceExistingBox').show();
+      } else {
+        $('#replaceExistingBox').hide();
+      }
+
+      const waiting = replaceable.length && !$replace.prop('checked');
+      let warning = '';
+      if (approved.length) {
+        warning = (approved.length === 1
+          ? 'The timesheet for ' + approved[0] + ' is already approved, so it cannot be changed.'
+          : 'The timesheets for ' + joinLabels(approved) + ' are already approved, so they cannot be changed.')
+          + ' Remove those dates here.';
+      }
+      if (waiting) {
+        warning += (warning ? ' ' : '') + (replaceable.length === 1
+          ? replaceable[0].label + ' already has a timesheet.'
+          : joinLabels(replaceable.map(function(m) { return m.label; })) + ' already have timesheets.')
+          + ' Tick "Replace" to overwrite ' + (replaceable.length === 1 ? 'it' : 'them') + ' with these entries, or remove those dates here.';
+      }
+      $('#monthSplitWarning').text(warning).toggle(warning !== '');
+      $('#submitTimesheet').prop('disabled', approved.length > 0 || waiting);
       $('#monthSplit').show();
     }
 
     $(document).ready(function() {
       $('.select2').select2();
+      $('#replaceExisting').on('change', refreshPeriod);
 
       // When coordinator changes the "Creating for" staff member, update the displayed name
       $('#for_user_id').on('change', function(){

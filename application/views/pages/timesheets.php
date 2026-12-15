@@ -219,14 +219,14 @@
 								<a href="<?=base_url();?>viewTimesheet/<?=$timesheet['timesheet_id'];?>" class="btn btn-sm btn-info">
 									<i class="ti ti-eye"></i> View
 								</a>
-								<?php
-									// Allow user to edit their own draft/rejected timesheets
-									$user_id = $this->session->userdata('fms_user_id');
-									if($timesheet['user_id'] == $user_id && ($timesheet['status'] == 'draft' || $timesheet['status'] == 'rejected')):
-								?>
+								<?php if(!empty($timesheet['can_change'])): // not approved yet: its owner, admins and the partner's coordinators ?>
 									<a href="<?=base_url();?>editTimesheet/<?=$timesheet['timesheet_id'];?>" class="btn btn-sm btn-warning">
 										<i class="ti ti-edit"></i> Edit
 									</a>
+									<button type="button" class="btn btn-sm btn-outline-danger" title="Delete this timesheet"
+									        onclick="deleteTimesheet(<?=(int)$timesheet['timesheet_id'];?>, <?=htmlspecialchars(json_encode($month_name.' '.$timesheet['year'].' – '.trim($timesheet['first_name'].' '.$timesheet['last_name'])), ENT_QUOTES);?>)">
+										<i class="ti ti-trash"></i>
+									</button>
 								<?php endif; ?>
 
 								<?php if($this->auth_manager->is_super_admin() || $this->auth_manager->is_admin() || $this->auth_manager->is_coordinator()): ?>
@@ -517,6 +517,39 @@
         form.appendChild(input);
         document.body.appendChild(form);
         form.submit();
+    }
+
+    // Deletes a timesheet that is not approved yet, after asking
+    function deleteTimesheet(timesheetId, label) {
+        Swal.fire({
+            title: 'Delete this timesheet?',
+            html: $('<div>').append($('<p class="mb-2"></p>').text(label))
+                .append('<p class="text-muted mb-0">The timesheet and all its daily entries are deleted. You can then submit it again from New Timesheet.</p>').html(),
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: '<i class="ti ti-trash me-1"></i> Delete',
+            cancelButtonText: 'Cancel',
+            customClass: { confirmButton: 'btn btn-danger me-2', cancelButton: 'btn btn-label-secondary' },
+            buttonsStyling: false,
+            showLoaderOnConfirm: true,
+            preConfirm: function() {
+                return $.ajax({
+                    url: '<?=base_url('deleteTimesheet/');?>' + timesheetId,
+                    type: 'POST',
+                    dataType: 'json',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                }).then(function(res) {
+                    if (!res.success) { Swal.showValidationMessage(res.message); return false; }
+                    return res;
+                }, function(xhr) {
+                    Swal.showValidationMessage((xhr.responseJSON && xhr.responseJSON.message) || 'Could not delete the timesheet. Please try again.');
+                    return false;
+                });
+            },
+            allowOutsideClick: function() { return !Swal.isLoading(); }
+        }).then(function(result) {
+            if (result.isConfirmed && result.value) { window.location.href = result.value.redirect; }
+        });
     }
 
     function approveTimesheet(timesheetId) {

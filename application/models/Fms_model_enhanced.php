@@ -562,6 +562,20 @@ class Fms_model_enhanced extends CI_Model{
                        ->delete('timesheet_details');
     }
 
+    /** Delete a timesheet with its daily entries (both entry tables); TRUE when done */
+    public function delete_timesheet($timesheet_id){
+        $timesheet_id = (int)$timesheet_id;
+        $this->db->trans_start();
+        $this->db->where('timesheet_id', $timesheet_id)->delete('timesheet_details');
+        if($this->db->table_exists('timesheet_entries')){
+            $this->db->where('timesheet_id', $timesheet_id)->delete('timesheet_entries');
+        }
+        $this->db->where('timesheet_id', $timesheet_id)->delete('timesheets');
+        $deleted = $this->db->affected_rows() === 1;
+        $this->db->trans_complete();
+        return $deleted && $this->db->trans_status() !== FALSE;
+    }
+
     public function get_timesheet_work_package_summary($timesheet_id){
         // Get summary of hours per work package
         $this->db->select('work_package, SUM(hours) as total_hours')

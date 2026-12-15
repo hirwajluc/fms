@@ -107,11 +107,23 @@
                       <i class="ti ti-download me-1"></i> Download PDF
                     </a>
                   <?php endif; ?>
+                  <?php if(!empty($can_change)): ?>
+                    <a href="<?=base_url('editTimesheet/'.(int)$timesheet['timesheet_id']);?>" class="btn btn-warning">
+                      <i class="ti ti-edit me-1"></i> Edit
+                    </a>
+                  <?php endif; ?>
                   <a href="<?=base_url();?>timesheets" class="btn btn-secondary">
                     <i class="ti ti-arrow-left me-1"></i> Back to List
                   </a>
                 </div>
               </div>
+
+              <?php if($this->session->flashdata('error')): ?>
+              <div class="alert alert-danger alert-dismissible" role="alert">
+                <?=$this->session->flashdata('error');?>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+              </div>
+              <?php endif; ?>
 
               <!-- Timesheet Header Info -->
               <div class="row mb-4">

@@ -125,6 +125,12 @@ class Fms extends CI_Controller {
 			$this->data['timesheets'] = $this->fmsm_enhanced->get_all_timesheets($user_id);
 		}
 
+		// Edit and Delete show on timesheets this user may still change
+		foreach($this->data['timesheets'] as &$row){
+			$row['can_change'] = $this->can_change_timesheet($row);
+		}
+		unset($row);
+
 		$this->data['all_partners'] = $this->fmsm_enhanced->get_all_partners();
 		$this->load->view('pages/timesheets', $this->data);
 	}
@@ -593,16 +599,44 @@ class Fms extends CI_Controller {
 			return;
 		}
 
-		// A month that already has a timesheet is edited there, not submitted twice
-		$taken = array_intersect_key($months, $this->taken_timesheet_months($user_id));
-		if($taken){
-			$labels = array_column($taken, 'label');
-			$this->session->set_flashdata('error', (count($labels) === 1
-				? 'There is already a timesheet for ' . $labels[0] . '. '
-				: 'There are already timesheets for ' . $this->join_labels($labels) . '. ')
-				. 'Change the existing one instead, or remove those dates here. Nothing was saved.');
-			redirect('newTimesheet');
-			return;
+		// A month that already has a timesheet is never submitted twice. If it is
+		// not approved yet and "Replace" was ticked, these entries replace its own.
+		$existing = $this->taken_timesheet_months($user_id);
+		$clash    = array_intersect_key($months, $existing);
+		$replace  = array();
+		if($clash){
+			$approved = array();
+			foreach($clash as $key => $m){
+				if($existing[$key]['status'] === 'approved'){
+					$approved[] = $m['label'];
+				}
+			}
+			if($approved){
+				$this->session->set_flashdata('error', (count($approved) === 1
+					? 'The timesheet for ' . $approved[0] . ' is already approved, so it cannot be replaced.'
+					: 'The timesheets for ' . $this->join_labels($approved) . ' are already approved, so they cannot be replaced.')
+					. ' Remove those dates here. Nothing was saved.');
+				redirect('newTimesheet');
+				return;
+			}
+			$labels = array_column($clash, 'label');
+			if($this->input->post('replace_existing') !== '1'){
+				$this->session->set_flashdata('error', (count($labels) === 1
+					? 'There is already a timesheet for ' . $labels[0] . '. '
+					: 'There are already timesheets for ' . $this->join_labels($labels) . '. ')
+					. 'Tick "Replace" to replace it with these entries, change the existing one, or remove those dates here. Nothing was saved.');
+				redirect('newTimesheet');
+				return;
+			}
+			foreach($clash as $key => $m){
+				$old = $this->fmsm_enhanced->get_timesheet_by_id($existing[$key]['id']);
+				if(!$old || !$this->can_change_timesheet($old)){
+					$this->session->set_flashdata('error', 'You cannot replace the timesheet for ' . $m['label'] . '. Nothing was saved.');
+					redirect('newTimesheet');
+					return;
+				}
+				$replace[$key] = $old;
+			}
 		}
 
 		// Signed with the staff member's signature from Settings, if they have one
@@ -611,7 +645,12 @@ class Fms extends CI_Controller {
 		$created = array();
 
 		$this->db->trans_start();
-		foreach($months as $m){
+		foreach($months as $key => $m){
+			if(isset($replace[$key])){
+				$this->rewrite_timesheet($replace[$key], $m, $this->input->post('staff_category'), $now);
+				$created[] = (int)$replace[$key]['timesheet_id'];
+				continue;
+			}
 			$timesheet_data = array(
 				'user_id'        => $user_id,
 				'partner_id'     => $user['partner_id'],
@@ -660,10 +699,12 @@ class Fms extends CI_Controller {
 			$this->fms_mailer->timesheets_submitted($rows, $submitter_name, $recipients);
 		}
 
-		$labels = array_column($months, 'label');
-		$this->session->set_flashdata('success', count($labels) === 1
+		$labels   = array_column($months, 'label');
+		$replaced = array_column(array_intersect_key($months, $replace), 'label');
+		$this->session->set_flashdata('success', (count($labels) === 1
 			? 'Timesheet for ' . $labels[0] . ' submitted and pending approval.'
-			: count($labels) . ' monthly timesheets submitted (' . $labels[0] . ' to ' . end($labels) . ') and pending approval.');
+			: count($labels) . ' monthly timesheets submitted (' . $labels[0] . ' to ' . end($labels) . ') and pending approval.')
+			. ($replaced ? ' ' . $this->join_labels($replaced) . ' replaced the earlier ' . (count($replaced) === 1 ? 'timesheet' : 'timesheets') . '.' : ''));
 		redirect('timesheets');
 	}
 
@@ -747,6 +788,7 @@ class Fms extends CI_Controller {
 		$this->data['timesheet'] = $timesheet;
 		$this->data['has_staff_signature'] = (bool)$this->timesheet_signature_file($timesheet);
 		$this->data['is_own_timesheet']    = (int)$timesheet['user_id'] === (int)$user_id;
+		$this->data['can_change']          = $this->can_change_timesheet($timesheet);
 		$this->data['timesheet_details'] = $this->fmsm_enhanced->get_timesheet_details($timesheet_id);
 		$this->data['work_package_summary'] = $this->fmsm_enhanced->get_timesheet_work_package_summary($timesheet_id);
 
@@ -1221,16 +1263,13 @@ class Fms extends CI_Controller {
 			show_error('Timesheet not found.', 404);
 		}
 
-		// Check access - user can only edit their own timesheets
-		$user_id = $this->session->userdata('fms_user_id');
-		if($timesheet['user_id'] != $user_id && !$this->auth_manager->is_admin()){
-			show_error('Access Denied: You can only edit your own timesheets.', 403);
+		// The owner, admins and the partner's coordinators, until it is approved
+		if(!$this->can_view_timesheet($timesheet)){
+			show_error('Access Denied: You cannot edit this timesheet.', 403);
 		}
-
-		// Can only edit if status is draft or rejected
-		if($timesheet['status'] != 'draft' && $timesheet['status'] != 'rejected'){
-			$this->session->set_flashdata('error', 'You can only edit timesheets that are in draft or rejected status.');
-			redirect('timesheets');
+		if(!$this->can_change_timesheet($timesheet)){
+			$this->session->set_flashdata('error', 'This timesheet is approved, so it can no longer be changed.');
+			redirect('viewTimesheet/' . (int)$timesheet_id);
 			return;
 		}
 
@@ -1254,16 +1293,13 @@ class Fms extends CI_Controller {
 			show_error('Timesheet not found.', 404);
 		}
 
-		// Check access - user can only update their own timesheets
-		$user_id = $this->session->userdata('fms_user_id');
-		if($timesheet['user_id'] != $user_id && !$this->auth_manager->is_admin()){
-			show_error('Access Denied: You can only update your own timesheets.', 403);
+		// Same rule as the edit page: until it is approved
+		if(!$this->can_view_timesheet($timesheet)){
+			show_error('Access Denied: You cannot edit this timesheet.', 403);
 		}
-
-		// Same rule as the edit page: submitted and approved timesheets are not changed
-		if($timesheet['status'] != 'draft' && $timesheet['status'] != 'rejected'){
-			$this->session->set_flashdata('error', 'You can only edit timesheets that are in draft or rejected status.');
-			redirect('timesheets');
+		if(!$this->can_change_timesheet($timesheet)){
+			$this->session->set_flashdata('error', 'This timesheet is approved, so it can no longer be changed.');
+			redirect('viewTimesheet/' . (int)$timesheet_id);
 			return;
 		}
 
@@ -1299,29 +1335,8 @@ class Fms extends CI_Controller {
 			return;
 		}
 
-		// Update timesheet header
-		$timesheet_data = array(
-			'year' => $m['year'],
-			'month' => $m['month'],
-			'staff_category' => $this->input->post('staff_category'),
-			'total_hours' => $m['hours'],
-			'status' => 'submitted',
-			'submitted_at' => date('Y-m-d H:i:s')
-		);
-		// Re-signed with the staff member's current signature; an earlier one is kept if they have none now
-		$signature = $this->user_signature_path($timesheet['user_id']);
-		if($signature){
-			$timesheet_data['signature_image'] = $signature;
-			$timesheet_data['signature_date']  = date('Y-m-d H:i:s');
-		}
-
 		$this->db->trans_start();
-		$this->fmsm_enhanced->update_timesheet($timesheet_id, $timesheet_data);
-		$this->fmsm_enhanced->delete_timesheet_details($timesheet_id);
-		foreach($m['entries'] as $entry){
-			$entry['timesheet_id'] = $timesheet_id;
-			$this->fmsm_enhanced->save_timesheet_detail($entry);
-		}
+		$this->rewrite_timesheet($timesheet, $m, $this->input->post('staff_category'), date('Y-m-d H:i:s'));
 		$this->db->trans_complete();
 
 		if($this->db->trans_status() === FALSE){
@@ -1331,6 +1346,45 @@ class Fms extends CI_Controller {
 		}
 		$this->session->set_flashdata('success', 'Timesheet for ' . $m['label'] . ' updated and resubmitted.');
 		redirect('timesheets');
+	}
+
+	/**
+	 * Delete a timesheet that is not approved yet, with its daily entries, so it
+	 * can be started again. Same people as editing. AJAX POST only, so a link or
+	 * a cross-site form cannot delete anything.
+	 */
+	public function deleteTimesheet($timesheet_id){
+		header('Content-Type: application/json');
+		if($this->input->method() !== 'post' || !$this->input->is_ajax_request()){
+			set_status_header(405);
+			echo json_encode(['success' => false, 'message' => 'Invalid request.']); return;
+		}
+
+		$timesheet = $this->fmsm_enhanced->get_timesheet_by_id((int)$timesheet_id);
+		if(!$timesheet){
+			set_status_header(404);
+			echo json_encode(['success' => false, 'message' => 'This timesheet does not exist any more.']); return;
+		}
+		if(!$this->can_view_timesheet($timesheet)){
+			set_status_header(403);
+			echo json_encode(['success' => false, 'message' => 'You cannot delete this timesheet.']); return;
+		}
+		if(!$this->can_change_timesheet($timesheet)){
+			set_status_header(409);
+			echo json_encode(['success' => false, 'message' => 'This timesheet is approved, so it cannot be deleted.']); return;
+		}
+
+		$label = $this->month_label($timesheet['year'], $timesheet['month']);
+		$who   = $this->person_name($timesheet);
+		if(!$this->fmsm_enhanced->delete_timesheet((int)$timesheet_id)){
+			echo json_encode(['success' => false, 'message' => 'Could not delete the timesheet. Please try again.']); return;
+		}
+		$this->fmsm_enhanced->log_activity($this->session->userdata('fms_user_id'), 'delete_timesheet', 'timesheet', (int)$timesheet_id,
+			'Deleted the ' . $timesheet['status'] . ' timesheet for ' . $label . ' of ' . $who . ' (' . number_format((float)$timesheet['total_hours'], 2) . ' h)');
+
+		$message = 'Timesheet for ' . $label . ' deleted.';
+		$this->session->set_flashdata('success', $message);
+		echo json_encode(['success' => true, 'message' => $message, 'redirect' => base_url('timesheets')]);
 	}
 
 	public function newExpense(){
@@ -3265,6 +3319,43 @@ class Fms extends CI_Controller {
 		}
 		return $this->auth_manager->is_coordinator()
 			&& (int)$timesheet['partner_id'] === (int)$this->session->userdata('fms_partner_id');
+	}
+
+	/**
+	 * Who may change or delete a timesheet: whoever may view it (its owner,
+	 * admins, and coordinators of its partner), as long as it is not approved.
+	 */
+	private function can_change_timesheet($timesheet){
+		return $timesheet['status'] !== 'approved' && $this->can_view_timesheet($timesheet);
+	}
+
+	/**
+	 * Give an existing (not approved) timesheet new daily entries for one month
+	 * and resubmit it, signed with the owner's current signature (an earlier
+	 * one is kept if they have none now). $m is one month from
+	 * timesheet_entries_by_month(). Call inside a transaction.
+	 */
+	private function rewrite_timesheet($timesheet, $m, $staff_category, $now){
+		$timesheet_data = array(
+			'year'           => $m['year'],
+			'month'          => $m['month'],
+			'staff_category' => $staff_category,
+			'total_hours'    => $m['hours'],
+			'status'         => 'submitted',
+			'submitted_at'   => $now
+		);
+		$signature = $this->user_signature_path($timesheet['user_id']);
+		if($signature){
+			$timesheet_data['signature_image'] = $signature;
+			$timesheet_data['signature_date']  = $now;
+		}
+		$id = (int)$timesheet['timesheet_id'];
+		$this->fmsm_enhanced->update_timesheet($id, $timesheet_data);
+		$this->fmsm_enhanced->delete_timesheet_details($id);
+		foreach($m['entries'] as $entry){
+			$entry['timesheet_id'] = $id;
+			$this->fmsm_enhanced->save_timesheet_detail($entry);
+		}
 	}
 
 	/** A user's current signature as a path under assets/, or NULL if they have none */
