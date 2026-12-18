@@ -519,7 +519,7 @@
         language: {
           emptyTable:
             '<div class="text-center py-4 text-muted">' +
-            '<i class="ti ti-folder-open fs-1 d-block mb-2 opacity-50"></i>' +
+            '<i class="ti ti-folder fs-1 d-block mb-2 opacity-50"></i>' +
             <?=!empty($partner_filter) ? "'No files from this partner in this Work Package.<br>' +" : "'No files uploaded yet in this Work Package.<br>' +";?>
             '<button type="button" class="btn btn-sm btn-primary mt-3" ' +
             'data-bs-toggle="modal" data-bs-target="#uploadModal">' +

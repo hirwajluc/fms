@@ -50,9 +50,9 @@
   };
   $icon = function($name){
     $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-    $map = array('pdf' => 'ti-file-type-pdf text-danger', 'docx' => 'ti-file-type-doc text-primary', 'doc' => 'ti-file-type-doc text-primary',
-                 'pptx' => 'ti-file-type-ppt text-warning', 'ppt' => 'ti-file-type-ppt text-warning',
-                 'xlsx' => 'ti-file-type-xls text-success', 'xls' => 'ti-file-type-xls text-success', 'csv' => 'ti-file-type-csv text-success',
+    $map = array('pdf' => 'ti-file-description text-danger', 'docx' => 'ti-file-text text-primary', 'doc' => 'ti-file-text text-primary',
+                 'pptx' => 'ti-presentation text-warning', 'ppt' => 'ti-presentation text-warning',
+                 'xlsx' => 'ti-file-spreadsheet text-success', 'xls' => 'ti-file-spreadsheet text-success', 'csv' => 'ti-file-spreadsheet text-success',
                  'png' => 'ti-photo text-info', 'jpg' => 'ti-photo text-info', 'jpeg' => 'ti-photo text-info',
                  'zip' => 'ti-file-zip', 'txt' => 'ti-file-text', 'md' => 'ti-markdown');
     if(isset($map[$ext])){ return $map[$ext]; }

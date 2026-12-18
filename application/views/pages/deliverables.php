@@ -102,7 +102,7 @@
                       <?php endif; ?>
                     </div>
                     <a href="<?=base_url('deliverables/' . rawurlencode($d['code']));?>" class="btn btn-primary">
-                      <i class="ti ti-folder-open me-1"></i> Open <?=$esc($d['code']);?>
+                      <i class="ti ti-folder me-1"></i> Open <?=$esc($d['code']);?>
                     </a>
                   </div>
                 </div>

@@ -46,7 +46,7 @@
                   <?php if($this->auth_manager->is_super_admin() || $this->auth_manager->is_coordinator()): ?>
                   <li class="menu-item">
                     <a href="javascript:void(0)" class="menu-link menu-toggle">
-                      <i class="menu-icon tf-icons ti ti-folder-open"></i>
+                      <i class="menu-icon tf-icons ti ti-folders"></i>
                       <div data-i18n="OtherFiles">Other Files</div>
                     </a>
                     <ul class="menu-sub">
