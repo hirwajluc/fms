@@ -87,7 +87,7 @@
               <!-- WP Folder Cards -->
               <div class="row g-4">
                 <?php
-                $wp_icons  = ['ti-chart-line','ti-users','ti-building','ti-school','ti-chalkboard','ti-speakerphone','ti-leaf'];
+                $wp_icons  = ['ti-chart-line','ti-users','ti-building','ti-school','ti-presentation','ti-speakerphone','ti-leaf'];
                 $wp_colors = ['primary','success','info','warning','danger','secondary','dark'];
                 foreach($work_packages as $i => $wp):
                   $icon  = $wp_icons[$i % count($wp_icons)];

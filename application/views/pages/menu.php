@@ -136,7 +136,7 @@
                       <?php if($this->auth_manager->is_super_admin()): ?>
                       <li class="menu-item <?=($this->router->fetch_method()=='emailTester')?'active':'';?>">
                         <a href="<?=base_url('emailTester');?>" class="menu-link">
-                          <i class="menu-icon tf-icons ti ti-mail-check"></i>
+                          <i class="menu-icon tf-icons ti ti-mail-forward"></i>
                           <div data-i18n="EmailTester">Email Tester</div>
                         </a>
                       </li>

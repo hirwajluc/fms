@@ -97,8 +97,8 @@
                 <span class="input-group-text cursor-pointer"><i class="ti ti-eye-off"></i></span>
               </div>
             </div>
-            <button type="submit" class="btn btn-primary d-grid w-100" id="btnSubmit">
-              <i class="ti ti-lock-check me-1"></i> Set Password &amp; Continue
+            <button type="submit" class="btn btn-primary d-flex align-items-center justify-content-center w-100" id="btnSubmit">
+              <i class="ti ti-lock me-1"></i> Set Password &amp; Continue
             </button>
           </form>
 
