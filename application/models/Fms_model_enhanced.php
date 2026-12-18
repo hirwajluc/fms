@@ -1585,6 +1585,237 @@ class Fms_model_enhanced extends CI_Model{
         return (int)($row['cnt'] ?? 0);
     }
 
+    // ------------------------------------------------------------
+    // Dashboard overview (Super Admin, Admin, Institution Coordinator)
+    // ------------------------------------------------------------
+    // $partner_id NULL means all partners. Months are YYYYMM integers; a timesheet
+    // belongs to its own year/month, an expense to its Date.
+
+    /** First and last month that hold timesheets or expenses: ['lo' => YYYYMM|NULL, 'hi' => YYYYMM|NULL]. */
+    public function dashboard_data_span($partner_id = NULL){
+        $ts_sql = "SELECT MIN(year * 100 + month) AS lo, MAX(year * 100 + month) AS hi
+                   FROM timesheets WHERE year BETWEEN 2000 AND 2100 AND month BETWEEN 1 AND 12";
+        $ex_sql = "SELECT MIN(EXTRACT(YEAR_MONTH FROM `Date`)) AS lo, MAX(EXTRACT(YEAR_MONTH FROM `Date`)) AS hi
+                   FROM expenses WHERE `Date` BETWEEN '2000-01-01' AND '2100-12-31'";
+        $args = array();
+        if($partner_id){
+            $ts_sql .= ' AND partner_id = ?';
+            $ex_sql .= ' AND partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        $ts = $this->db->query($ts_sql, $args)->row_array();
+        $ex = $this->db->query($ex_sql, $args)->row_array();
+        $lo = array_filter(array($ts['lo'] ?? NULL, $ex['lo'] ?? NULL));
+        $hi = array_filter(array($ts['hi'] ?? NULL, $ex['hi'] ?? NULL));
+        return array(
+            'lo' => $lo ? (int)min($lo) : NULL,
+            'hi' => $hi ? (int)max($hi) : NULL,
+        );
+    }
+
+    /**
+     * Hours of the submitted and approved timesheets of a period, one row per
+     * timesheet and work package: partner_id, user_id, ym, status, timesheet_id, wp, hours.
+     * Drafts and rejected timesheets are left out.
+     */
+    public function dashboard_hours_rows($from_ym, $to_ym, $partner_id = NULL){
+        $sql = "SELECT t.timesheet_id, t.partner_id, t.user_id, (t.year * 100 + t.month) AS ym, t.status,
+                       UPPER(TRIM(d.work_package)) AS wp, SUM(d.hours) AS hours
+                FROM timesheets t
+                JOIN timesheet_details d ON d.timesheet_id = t.timesheet_id
+                WHERE t.status IN ('submitted', 'approved')
+                  AND (t.year * 100 + t.month) BETWEEN ? AND ?";
+        $args = array((int)$from_ym, (int)$to_ym);
+        if($partner_id){
+            $sql .= ' AND t.partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        $sql .= ' GROUP BY t.timesheet_id, t.partner_id, t.user_id, ym, t.status, wp';
+        return $this->db->query($sql, $args)->result_array();
+    }
+
+    /** Timesheets of a period counted by status. */
+    public function dashboard_timesheet_status($from_ym, $to_ym, $partner_id = NULL){
+        $sql = "SELECT status, COUNT(*) AS cnt FROM timesheets WHERE (year * 100 + month) BETWEEN ? AND ?";
+        $args = array((int)$from_ym, (int)$to_ym);
+        if($partner_id){
+            $sql .= ' AND partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        $out = array('draft' => 0, 'submitted' => 0, 'approved' => 0, 'rejected' => 0);
+        foreach($this->db->query($sql . ' GROUP BY status', $args)->result_array() as $r){
+            if(isset($out[$r['status']])) $out[$r['status']] = (int)$r['cnt'];
+        }
+        return $out;
+    }
+
+    /** Expenses dated in a period counted by status. */
+    public function dashboard_expense_status($from_date, $to_date, $partner_id = NULL){
+        $sql = "SELECT status, COUNT(*) AS cnt FROM expenses WHERE `Date` BETWEEN ? AND ?";
+        $args = array($from_date, $to_date);
+        if($partner_id){
+            $sql .= ' AND partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        $out = array('pending' => 0, 'approved' => 0, 'rejected' => 0);
+        foreach($this->db->query($sql . ' GROUP BY status', $args)->result_array() as $r){
+            if(isset($out[$r['status']])) $out[$r['status']] = (int)$r['cnt'];
+        }
+        return $out;
+    }
+
+    /**
+     * Pending and approved expenses dated in a period, with the RWF-per-EUR rate that
+     * applies to each (the same rate the Expenses page uses).
+     */
+    public function dashboard_expense_rows($from_date, $to_date, $partner_id = NULL){
+        $this->db->select('expenses.partner_id, expenses.Category, expenses.WorkPackage, expenses.Currency,
+            expenses.Amount, expenses.status, ' . $this->expense_forex_rate_sql(), FALSE)
+            ->where('expenses.Date >=', $from_date)
+            ->where('expenses.Date <=', $to_date)
+            ->where_in('expenses.status', array('pending', 'approved'));
+        if($partner_id){
+            $this->db->where('expenses.partner_id', (int)$partner_id);
+        }
+        return $this->db->get('expenses')->result_array();
+    }
+
+    /** Work packages in their order: wp_id, code, name. */
+    public function dashboard_work_packages(){
+        return $this->db->query('SELECT wp_id, code, name FROM work_packages ORDER BY wp_id')->result_array();
+    }
+
+    /** Other files uploaded in a period, counted per work package (every work package listed). */
+    public function dashboard_files_by_wp($from_date, $to_date, $partner_id = NULL, $uploaded_by = NULL){
+        $sql = "SELECT wp.wp_id, wp.code, wp.name, COUNT(f.file_id) AS cnt
+                FROM work_packages wp
+                LEFT JOIN other_files f ON f.wp_id = wp.wp_id AND f.created_at BETWEEN ? AND ?";
+        $args = array($from_date . ' 00:00:00', $to_date . ' 23:59:59');
+        if($partner_id){
+            $sql .= ' AND f.partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        if($uploaded_by){
+            $sql .= ' AND f.uploaded_by = ?';
+            $args[] = (int)$uploaded_by;
+        }
+        $sql .= ' GROUP BY wp.wp_id, wp.code, wp.name ORDER BY wp.wp_id';
+        return $this->db->query($sql, $args)->result_array();
+    }
+
+    /** Sign-ins per month of a period: ym => ['logins' => n, 'people' => n], plus the people over the whole period. */
+    public function dashboard_signins($from_date, $to_date){
+        $args = array($from_date . ' 00:00:00', $to_date . ' 23:59:59');
+        $rows = $this->db->query("SELECT EXTRACT(YEAR_MONTH FROM created_at) AS ym, COUNT(*) AS logins,
+                    COUNT(DISTINCT user_id) AS people
+                FROM audit_log WHERE action = 'login' AND created_at BETWEEN ? AND ?
+                GROUP BY ym", $args)->result_array();
+        $people = $this->db->query("SELECT COUNT(DISTINCT user_id) AS n FROM audit_log
+                WHERE action = 'login' AND created_at BETWEEN ? AND ?", $args)->row_array();
+        $months = array();
+        foreach($rows as $r){
+            $months[(int)$r['ym']] = array('logins' => (int)$r['logins'], 'people' => (int)$r['people']);
+        }
+        return array('months' => $months, 'people' => (int)($people['n'] ?? 0));
+    }
+
+    /**
+     * People whose timesheets a coordinator follows: the partner's active members and
+     * coordinators, plus anyone else in $also_user_ids (who has timesheets there).
+     */
+    public function dashboard_people($partner_id, $also_user_ids = array()){
+        $sql = "SELECT u.user_id, s.first_name, s.last_name
+                FROM users u
+                JOIN staff s ON s.staff_id = u.staff_id
+                JOIN roles r ON r.role_id = u.role_id
+                WHERE (s.partner_id = ? AND u.status = 'active'
+                       AND r.role_name IN ('member', 'institution_coordinator'))";
+        $args = array((int)$partner_id);
+        $also_user_ids = array_values(array_filter(array_map('intval', $also_user_ids)));
+        if($also_user_ids){
+            $sql .= ' OR u.user_id IN (' . implode(',', array_fill(0, count($also_user_ids), '?')) . ')';
+            $args = array_merge($args, $also_user_ids);
+        }
+        return $this->db->query($sql . ' ORDER BY s.first_name, s.last_name', $args)->result_array();
+    }
+
+    /** Headline counts for the dashboard tiles; $uploaded_by narrows Other Files as the listing does. */
+    public function dashboard_counts($partner_id = NULL, $uploaded_by = NULL){
+        $p_args = $partner_id ? array((int)$partner_id) : array();
+        $ts = $this->db->query("SELECT COUNT(*) AS total, SUM(status = 'submitted') AS waiting FROM timesheets"
+            . ($partner_id ? ' WHERE partner_id = ?' : ''), $p_args)->row_array();
+        $ex = $this->db->query("SELECT COUNT(*) AS total, SUM(status = 'pending') AS waiting FROM expenses"
+            . ($partner_id ? ' WHERE partner_id = ?' : ''), $p_args)->row_array();
+        $users = $this->db->query("SELECT COUNT(*) AS total, SUM(u.status = 'active') AS active,
+                SUM(u.last_login >= NOW() - INTERVAL 30 DAY) AS recent
+            FROM users u JOIN staff s ON s.staff_id = u.staff_id"
+            . ($partner_id ? ' WHERE s.partner_id = ?' : ''), $p_args)->row_array();
+        return array(
+            'users'              => (int)$users['total'],
+            'users_active'       => (int)$users['active'],
+            'users_recent'       => (int)$users['recent'],
+            'partners'           => count($this->get_all_partners()),
+            'timesheets'         => (int)$ts['total'],
+            'timesheets_waiting' => (int)$ts['waiting'],
+            'expenses'           => (int)$ex['total'],
+            'expenses_waiting'   => (int)$ex['waiting'],
+            'other_files'        => $this->count_other_files($partner_id, $uploaded_by),
+        );
+    }
+
+    /** What waits for approval, per partner: partner_id => ['timesheets', 'expenses', 'reports']. */
+    public function dashboard_waiting_by_partner(){
+        $out = array();
+        $queries = array(
+            'timesheets' => "SELECT partner_id, COUNT(*) AS cnt FROM timesheets WHERE status = 'submitted' GROUP BY partner_id",
+            'expenses'   => "SELECT partner_id, COUNT(*) AS cnt FROM expenses WHERE status = 'pending' GROUP BY partner_id",
+            'reports'    => "SELECT partner_id, COUNT(*) AS cnt FROM monthly_financial_reports WHERE status = 'submitted' GROUP BY partner_id",
+        );
+        foreach($queries as $key => $sql){
+            foreach($this->db->query($sql)->result_array() as $r){
+                $pid = (int)$r['partner_id'];
+                if(!isset($out[$pid])) $out[$pid] = array('timesheets' => 0, 'expenses' => 0, 'reports' => 0);
+                $out[$pid][$key] = (int)$r['cnt'];
+            }
+        }
+        return $out;
+    }
+
+    /** A partner's submitted timesheets, oldest first: id, year, month, name, hours, submitted. */
+    public function dashboard_waiting_timesheets($partner_id, $limit = 6){
+        return $this->db->query("SELECT t.timesheet_id, t.year, t.month, s.first_name, s.last_name,
+                    COALESCE(t.submitted_at, t.created_at) AS submitted,
+                    (SELECT COALESCE(SUM(d.hours), 0) FROM timesheet_details d WHERE d.timesheet_id = t.timesheet_id) AS hours
+                FROM timesheets t
+                LEFT JOIN users u ON u.user_id = t.user_id
+                LEFT JOIN staff s ON s.staff_id = u.staff_id
+                WHERE t.partner_id = ? AND t.status = 'submitted'
+                ORDER BY submitted, t.timesheet_id
+                LIMIT " . (int)$limit, array((int)$partner_id))->result_array();
+    }
+
+    /**
+     * Project Deliverables at a glance (empty when SQL Part 4 is not applied): files,
+     * size, people with access, and how often those people opened the page or took the ZIP.
+     */
+    public function dashboard_deliverables(){
+        if(!$this->db->table_exists('deliverables')){
+            return array();
+        }
+        return $this->db->query("SELECT d.deliverable_id, d.code, d.title,
+                (SELECT COUNT(*) FROM deliverable_files f WHERE f.deliverable_id = d.deliverable_id) AS files,
+                (SELECT COALESCE(SUM(f.size), 0) FROM deliverable_files f WHERE f.deliverable_id = d.deliverable_id) AS bytes,
+                (SELECT COUNT(*) FROM deliverable_access a JOIN users u ON u.user_id = a.user_id
+                    WHERE a.deliverable_id = d.deliverable_id AND u.status = 'active') AS people,
+                (SELECT COUNT(*) FROM audit_log l WHERE l.entity_type = 'deliverable' AND l.entity_id = d.deliverable_id
+                    AND l.action = 'view' AND l.user_id IN (SELECT a.user_id FROM deliverable_access a WHERE a.deliverable_id = d.deliverable_id)) AS views,
+                (SELECT MAX(l.created_at) FROM audit_log l WHERE l.entity_type = 'deliverable' AND l.entity_id = d.deliverable_id
+                    AND l.action = 'view' AND l.user_id IN (SELECT a.user_id FROM deliverable_access a WHERE a.deliverable_id = d.deliverable_id)) AS last_view,
+                (SELECT COUNT(*) FROM audit_log l WHERE l.entity_type = 'deliverable' AND l.entity_id = d.deliverable_id
+                    AND l.action = 'download' AND l.user_id IN (SELECT a.user_id FROM deliverable_access a WHERE a.deliverable_id = d.deliverable_id)) AS zips
+            FROM deliverables d ORDER BY d.code")->result_array();
+    }
+
     // ==================== END DASHBOARD CHARTS ====================
 
     // ============================================

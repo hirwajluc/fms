@@ -54,31 +54,17 @@ class Fms extends CI_Controller {
 		$this->data['role_label'] = ucwords(str_replace('_', ' ', $raw_role));
 
 		if($this->auth_manager->is_super_admin() || $this->auth_manager->is_admin()){
-			$this->data['total_users']      = count($this->fmsm_enhanced->get_all_users());
-			$this->data['total_partners']   = count($this->fmsm_enhanced->get_all_partners());
-			$this->data['total_expenses']   = count($this->fmsm_enhanced->get_all_expenses());
-			$this->data['total_timesheets'] = count($this->fmsm_enhanced->get_all_timesheets());
-			$this->data['total_other_files']= $this->fmsm_enhanced->count_other_files();
-
-			// Chart data
-			$this->data['chart_expense_status']    = $this->fmsm_enhanced->get_expenses_by_status();
-			$this->data['chart_expense_by_partner']= $this->fmsm_enhanced->get_expenses_by_partner();
-			$this->data['chart_files_by_wp']       = $this->fmsm_enhanced->get_other_files_by_wp();
-			$this->data['chart_timesheet_status']  = $this->fmsm_enhanced->get_timesheets_by_status();
+			// The whole project
+			$this->load->helper('dashboard');
+			$this->data['dash'] = $this->dashboard_overview(NULL, NULL);
 
 		} elseif($this->auth_manager->is_coordinator()){
-			$partner_id = $this->session->userdata('fms_partner_id');
-			$user_id    = $this->session->userdata('fms_user_id');
-			$this->data['total_users']        = count($this->fmsm_enhanced->get_all_users($partner_id));
-			$this->data['total_expenses']     = count($this->fmsm_enhanced->get_all_expenses($partner_id));
-			$this->data['total_timesheets']   = count($this->fmsm_enhanced->get_all_timesheets(NULL, $partner_id));
-			$this->data['pending_timesheets'] = count($this->fmsm_enhanced->get_all_timesheets(NULL, $partner_id, 'submitted'));
-			$this->data['total_other_files']  = $this->fmsm_enhanced->count_other_files($partner_id, $user_id);
-
-			// Chart data
-			$this->data['chart_timesheet_status'] = $this->fmsm_enhanced->get_timesheets_by_status($partner_id);
-			$this->data['chart_expense_by_wp']    = $this->fmsm_enhanced->get_expenses_by_wp($partner_id);
-			$this->data['chart_files_by_wp']      = $this->fmsm_enhanced->get_other_files_by_wp($partner_id, $user_id);
+			// The coordinator's institution only; Other Files as the coordinator's listing shows them
+			$this->load->helper('dashboard');
+			$this->data['dash'] = $this->dashboard_overview(
+				(int)$this->session->userdata('fms_partner_id') ?: -1,   // no partner: show nothing, never everything
+				(int)$this->session->userdata('fms_user_id')
+			);
 
 		} else {
 			$user_id = $this->session->userdata('fms_user_id');
@@ -90,6 +76,272 @@ class Fms extends CI_Controller {
 
 		$this->load->view('pages/dashboard', $this->data);
 	}
+
+	// ==================== DASHBOARD OVERVIEW ====================
+	// Super Admins and Admins see every partner ($partner_id NULL); a coordinator sees
+	// one partner, and their own Other Files uploads ($uploaded_by), as the lists do.
+
+	private function dashboard_overview($partner_id, $uploaded_by){
+		$m       = $this->fmsm_enhanced;
+		$all     = $partner_id === NULL;
+		$period  = $this->dashboard_period($m->dashboard_data_span($partner_id));
+		$wps     = $m->dashboard_work_packages();
+		$months  = $period['months'];
+
+		// ── Hours (submitted and approved timesheets) ──
+		$by_month = array('approved' => array(), 'submitted' => array());
+		$by_wp = $by_who = $cells = array();
+		$hours_total = $hours_approved = 0;
+		foreach($m->dashboard_hours_rows($period['from_ym'], $period['to_ym'], $partner_id) as $r){
+			$h   = (float)$r['hours'];
+			$ym  = (int)$r['ym'];
+			$who = $all ? (int)$r['partner_id'] : (int)$r['user_id'];
+			$wp  = trim((string)$r['wp']);
+			$by_month[$r['status']][$ym] = ($by_month[$r['status']][$ym] ?? 0) + $h;
+			$by_wp[$wp]   = ($by_wp[$wp] ?? 0) + $h;
+			$by_who[$who] = ($by_who[$who] ?? 0) + $h;
+			if(!isset($cells[$who][$ym])) $cells[$who][$ym] = array('hours' => 0, 'sheets' => array());
+			$cells[$who][$ym]['hours'] += $h;
+			$cells[$who][$ym]['sheets'][(int)$r['timesheet_id']] = $r['status'];
+			$hours_total += $h;
+			if($r['status'] === 'approved') $hours_approved += $h;
+		}
+		foreach($cells as $who => $row){
+			foreach($row as $ym => $c){
+				$cells[$who][$ym] = array(
+					'hours'   => $c['hours'],
+					'sheets'  => count($c['sheets']),
+					'waiting' => count(array_keys($c['sheets'], 'submitted', TRUE)),
+				);
+			}
+		}
+
+		// Work packages in order (every one listed), then any other code found in the data
+		$hours_wp = array();
+		$wp_names = array();
+		foreach($wps as $w){
+			$wp_names[strtoupper($w['code'])] = $w['name'];
+			$hours_wp[] = array('label' => $w['code'], 'title' => $w['name'], 'value' => $by_wp[strtoupper($w['code'])] ?? 0);
+		}
+		foreach($by_wp as $code => $h){
+			if(!isset($wp_names[$code])) $hours_wp[] = array('label' => $code !== '' ? $code : 'No work package', 'value' => $h);
+		}
+
+		// Rows of the "who" charts: partners (whole project) or people (one partner)
+		$who_rows = array();
+		if($all){
+			$known = array();
+			foreach($m->get_all_partners(NULL) as $p){
+				$known[(int)$p['partner_id']] = $p;
+			}
+			foreach($known as $pid => $p){
+				if($p['status'] !== 'active' && !isset($by_who[$pid])) continue;
+				$who_rows[$pid] = array('label' => $p['short_name'] ?: $p['name'], 'title' => $p['name']);
+			}
+			foreach($by_who as $pid => $h){
+				if(!isset($who_rows[$pid])) $who_rows[$pid] = array('label' => 'Partner ' . $pid, 'title' => '');
+			}
+		} else {
+			foreach($m->dashboard_people($partner_id, array_keys($by_who)) as $p){
+				$who_rows[(int)$p['user_id']] = array('label' => trim($p['first_name'] . ' ' . $p['last_name']), 'title' => '');
+			}
+			foreach($by_who as $uid => $h){
+				if(!isset($who_rows[$uid])) $who_rows[$uid] = array('label' => 'User ' . $uid, 'title' => '');
+			}
+		}
+		uasort($who_rows, function($a, $b){ return strcasecmp($a['label'], $b['label']); });
+
+		$hours_who = $heat = array();
+		foreach($who_rows as $id => $w){
+			$hours_who[] = array('label' => $w['label'], 'title' => $w['title'], 'value' => $by_who[$id] ?? 0);
+			$heat[]      = array('label' => $w['label'], 'title' => $w['title'], 'cells' => $cells[$id] ?? array());
+		}
+		usort($hours_who, function($a, $b){
+			return $b['value'] <=> $a['value'] ?: strcasecmp($a['label'], $b['label']);
+		});
+
+		// ── Spending (pending and approved expenses, in euro) ──
+		$spend = $this->dashboard_spending($m->dashboard_expense_rows($period['from_date'], $period['to_date'], $partner_id));
+		$spend_wp = array();
+		foreach($wps as $w){
+			$spend_wp[] = array('label' => $w['code'], 'title' => $w['name'], 'value' => $spend['by_wp'][strtoupper($w['code'])] ?? 0);
+		}
+		foreach($spend['by_wp'] as $code => $v){
+			if(!isset($wp_names[$code])) $spend_wp[] = array('label' => $code !== '' ? $code : 'No work package', 'value' => $v);
+		}
+		$spend_cat = array();
+		foreach($spend['by_category'] as $cat => $v){
+			$spend_cat[] = array('label' => $cat, 'value' => $v);
+		}
+		usort($spend_cat, function($a, $b){ return $b['value'] <=> $a['value']; });
+		$spend_partner = array();
+		if($all){
+			foreach($who_rows as $pid => $w){
+				$spend_partner[] = array('label' => $w['label'], 'title' => $w['title'], 'value' => $spend['by_partner'][$pid] ?? 0);
+			}
+			usort($spend_partner, function($a, $b){
+				return $b['value'] <=> $a['value'] ?: strcasecmp($a['label'], $b['label']);
+			});
+		}
+
+		// ── Files uploaded in the period ──
+		$files_wp = array();
+		$files_total = 0;
+		foreach($m->dashboard_files_by_wp($period['from_date'], $period['to_date'], $partner_id, $uploaded_by) as $f){
+			$files_wp[] = array('label' => $f['code'], 'title' => $f['name'], 'value' => (int)$f['cnt']);
+			$files_total += (int)$f['cnt'];
+		}
+
+		$dash = array(
+			'all'             => $all,
+			'period'          => $period,
+			'counts'          => $m->dashboard_counts($partner_id, $uploaded_by),
+			'hours_series'    => array(
+				array('name' => 'Approved',          'color' => '#008a17', 'values' => $by_month['approved']),
+				array('name' => 'Awaiting approval', 'color' => '#f2a600', 'values' => $by_month['submitted']),
+			),
+			'hours_total'     => $hours_total,
+			'hours_approved'  => $hours_approved,
+			'hours_wp'        => $hours_wp,
+			'hours_who'       => $hours_who,
+			'heat'            => $heat,
+			'ts_status'       => $m->dashboard_timesheet_status($period['from_ym'], $period['to_ym'], $partner_id),
+			'ex_status'       => $m->dashboard_expense_status($period['from_date'], $period['to_date'], $partner_id),
+			'spend'           => $spend,
+			'spend_wp'        => $spend_wp,
+			'spend_cat'       => $spend_cat,
+			'spend_partner'   => $spend_partner,
+			'files_wp'        => $files_wp,
+			'files_total'     => $files_total,
+		);
+
+		if($all){
+			// What waits for approval, per partner
+			$names = array();
+			foreach($m->get_all_partners(NULL) as $p) $names[(int)$p['partner_id']] = $p;
+			$waiting = array();
+			foreach($m->dashboard_waiting_by_partner() as $pid => $w){
+				$p = $names[$pid] ?? NULL;
+				$waiting[] = $w + array(
+					'label' => $p ? ($p['short_name'] ?: $p['name']) : ($pid ? 'Partner ' . $pid : 'No partner'),
+					'title' => $p ? $p['name'] : '',
+				);
+			}
+			usort($waiting, function($a, $b){ return strcasecmp($a['label'], $b['label']); });
+			$dash['waiting'] = $waiting;
+
+			$signins = $m->dashboard_signins($period['from_date'], $period['to_date']);
+			$logins  = array();
+			foreach($signins['months'] as $ym => $s) $logins[$ym] = $s['logins'];
+			$dash['signins'] = array(
+				'series' => array(array('name' => 'Sign-ins', 'color' => '#257de0', 'values' => $logins)),
+				'total'  => array_sum($logins),
+				'people' => $signins['people'],
+			);
+			// Deliverables are managed by Super Admins only
+			$dash['deliverables'] = $this->auth_manager->is_super_admin() ? $m->dashboard_deliverables() : array();
+		} else {
+			$dash['waiting_timesheets'] = $m->dashboard_waiting_timesheets($partner_id);
+		}
+		return $dash;
+	}
+
+	/**
+	 * Expense rows to euro totals by partner, work package and category. EUR counts as
+	 * is and RWF at its rate (as on the Expenses page); other currencies, and RWF
+	 * without a rate, are counted apart because they have no euro value.
+	 */
+	private function dashboard_spending($rows){
+		$out = array('total' => 0, 'approved' => 0, 'pending' => 0, 'count' => 0,
+			'by_partner' => array(), 'by_wp' => array(), 'by_category' => array(), 'unconverted' => array());
+		foreach($rows as $r){
+			$cur    = strtoupper(trim((string)$r['Currency']));
+			$amount = (float)$r['Amount'];
+			$rate   = (float)($r['forex_rate'] ?? 0);
+			if($cur === 'EUR' || $cur === 'EURO'){
+				$eur = $amount;
+			} elseif($cur === 'RWF' && $rate > 0){
+				$eur = $amount / $rate;
+			} else {
+				$key = $cur !== '' ? $cur : '?';
+				if(!isset($out['unconverted'][$key])) $out['unconverted'][$key] = array('count' => 0, 'amount' => 0);
+				$out['unconverted'][$key]['count']++;
+				$out['unconverted'][$key]['amount'] += $amount;
+				continue;
+			}
+			$wp  = strtoupper(trim((string)$r['WorkPackage']));
+			$cat = trim((string)$r['Category']);
+			$cat = $cat !== '' ? $cat : 'Uncategorised';
+			$pid = (int)$r['partner_id'];
+			$out['total'] += $eur;
+			$out['count']++;
+			$out[$r['status'] === 'approved' ? 'approved' : 'pending'] += $eur;
+			$out['by_partner'][$pid]  = ($out['by_partner'][$pid] ?? 0) + $eur;
+			$out['by_wp'][$wp]        = ($out['by_wp'][$wp] ?? 0) + $eur;
+			$out['by_category'][$cat] = ($out['by_category'][$cat] ?? 0) + $eur;
+		}
+		return $out;
+	}
+
+	/**
+	 * The dashboard period, from ?period=: the last 12 months (default), one calendar
+	 * year, or the whole project (first month with data to now).
+	 */
+	private function dashboard_period($span){
+		$now   = (int)date('Ym');
+		$first = $span['lo'] ? intdiv($span['lo'], 100) : (int)date('Y');
+		$last  = max((int)date('Y'), $span['hi'] ? intdiv($span['hi'], 100) : 0);
+
+		$options = array('12m' => 'Last 12 months');
+		for($y = $last; $y >= $first; $y--) $options['y' . $y] = (string)$y;
+		$options['all'] = 'Whole project';
+
+		$key = $this->input->get('period');
+		$key = is_string($key) && isset($options[$key]) ? $key : '12m';
+
+		if($key === 'all'){
+			$from = $span['lo'] ?: $this->ym_add($now, -11);
+			$to   = max($now, $span['hi'] ?: $now);
+		} elseif($key[0] === 'y'){
+			$y    = (int)substr($key, 1);
+			$from = $y * 100 + 1;
+			$to   = $y * 100 + 12;
+		} else {
+			$from = $this->ym_add($now, -11);
+			$to   = $now;
+		}
+		if($from > $to) $from = $to;
+		// At most ten years, the most recent ones
+		if((intdiv($to, 100) * 12 + $to % 100) - (intdiv($from, 100) * 12 + $from % 100) >= 120){
+			$from = $this->ym_add($to, -119);
+		}
+
+		$months = array();
+		for($ym = $from; $ym <= $to; $ym = $this->ym_add($ym, 1)){
+			$months[] = array('ym' => $ym);
+		}
+
+		$to_y = intdiv($to, 100);
+		$to_m = $to % 100;
+		return array(
+			'key'       => $key,
+			'options'   => $options,
+			'from_ym'   => $from,
+			'to_ym'     => $to,
+			'from_date' => sprintf('%04d-%02d-01', intdiv($from, 100), $from % 100),
+			'to_date'   => date('Y-m-t', mktime(0, 0, 0, $to_m, 1, $to_y)),
+			'label'     => date('M Y', mktime(0, 0, 0, $from % 100, 1, intdiv($from, 100))) . ' – ' . date('M Y', mktime(0, 0, 0, $to_m, 1, $to_y)),
+			'months'    => $months,
+		);
+	}
+
+	/** YYYYMM plus $n months. */
+	private function ym_add($ym, $n){
+		$i = intdiv($ym, 100) * 12 + ($ym % 100 - 1) + $n;
+		return intdiv($i, 12) * 100 + ($i % 12) + 1;
+	}
+
+	// ==================== END DASHBOARD OVERVIEW ====================
 
 	public function expenses(){
 		// Only coordinators and admins can view expenses
