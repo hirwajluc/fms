@@ -190,6 +190,10 @@
 									$file_name = htmlspecialchars($expense['FileName'], ENT_QUOTES);
 									$view_js   = htmlspecialchars('viewPDF(' . json_encode($file_path) . ', ' . json_encode((string)$expense['FileName']) . ')', ENT_QUOTES);
 									$file_extension = pathinfo($expense['FileName'], PATHINFO_EXTENSION);
+									// Excel receipts open in the shared preview window (assets/js/file-preview.js)
+									$ext_lower   = strtolower($file_extension);
+									$is_excel    = in_array($ext_lower, array('xlsx', 'xls'), TRUE);
+									$preview_att = $is_excel ? ' data-preview-url="' . htmlspecialchars($file_path, ENT_QUOTES) . '" data-preview-name="' . $file_name . '" data-preview-ext="' . $ext_lower . '"' : '';
 
 									// Map work package to full name
 									$wp_names = [
@@ -224,6 +228,10 @@
 								<a href="javascript:void(0)" onclick="<?=$view_js;?>">
 									<i class="ti ti-file-text me-1"></i><?=$file_name;?>
 								</a>
+								<?php elseif($is_excel): ?>
+								<a href="<?=$file_path;?>"<?=$preview_att;?>>
+									<i class="ti ti-file-spreadsheet me-1"></i><?=$file_name;?>
+								</a>
 								<?php else: ?>
 								<a href="<?=$file_path;?>" target="_blank">
 									<i class="ti ti-file me-1"></i><?=$file_name;?>
@@ -257,6 +265,10 @@
 								<div class="btn-group" role="group">
 									<?php if(strtolower($file_extension) == 'pdf'): ?>
 									<button type="button" class="btn btn-sm btn-info" onclick="<?=$view_js;?>">
+										<i class="ti ti-eye"></i> View
+									</button>
+									<?php elseif($is_excel): ?>
+									<button type="button" class="btn btn-sm btn-info"<?=$preview_att;?>>
 										<i class="ti ti-eye"></i> View
 									</button>
 									<?php else: ?>
@@ -397,6 +409,24 @@
       </div>
     </div>
 
+    <!-- File preview (Excel receipts), shared with Other Files -->
+    <div class="modal fade" id="filePreviewModal" tabindex="-1" aria-hidden="true"
+         data-viewer="<?=base_url('assets/js/file-preview/viewer.html');?>?v=<?=filemtime(FCPATH . 'assets/js/file-preview/viewer.html');?>">
+      <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title text-truncate" id="filePreviewTitle">Preview</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body p-0" id="filePreviewBody" style="height:75vh;background:#f4f5fa;"></div>
+          <div class="modal-footer">
+            <a href="#" id="filePreviewDownload" class="btn btn-primary"><i class="ti ti-download me-1"></i> Download</a>
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!--/ Layout wrapper -->
 
     <!-- Core JS -->
@@ -422,6 +452,7 @@
 
     <!-- Main JS -->
     <script src="<?=base_url();?>assets/js/main.js?v=<?=filemtime(FCPATH.'assets/js/main.js');?>"></script>
+    <script src="<?=asset_url('js/file-preview.js');?>"></script>
 
     <!-- Page JS -->
     <script>
