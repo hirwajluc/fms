@@ -190,10 +190,12 @@
 									$file_name = htmlspecialchars($expense['FileName'], ENT_QUOTES);
 									$view_js   = htmlspecialchars('viewPDF(' . json_encode($file_path) . ', ' . json_encode((string)$expense['FileName']) . ')', ENT_QUOTES);
 									$file_extension = pathinfo($expense['FileName'], PATHINFO_EXTENSION);
-									// Excel receipts open in the shared preview window (assets/js/file-preview.js)
-									$ext_lower   = strtolower($file_extension);
-									$is_excel    = in_array($ext_lower, array('xlsx', 'xls'), TRUE);
-									$preview_att = $is_excel ? ' data-preview-url="' . htmlspecialchars($file_path, ENT_QUOTES) . '" data-preview-name="' . $file_name . '" data-preview-ext="' . $ext_lower . '"' : '';
+									// Excel and Word receipts open in the shared preview window (assets/js/file-preview.js).
+									// Old binary .doc files cannot be shown in the browser, so they still download.
+									$ext_lower    = strtolower($file_extension);
+									$office_icons = array('xlsx' => 'ti-file-spreadsheet', 'xls' => 'ti-file-spreadsheet', 'docx' => 'ti-file-text');
+									$is_office    = isset($office_icons[$ext_lower]);
+									$preview_att  = $is_office ? ' data-preview-url="' . htmlspecialchars($file_path, ENT_QUOTES) . '" data-preview-name="' . $file_name . '" data-preview-ext="' . $ext_lower . '"' : '';
 
 									// Map work package to full name
 									$wp_names = [
@@ -228,9 +230,9 @@
 								<a href="javascript:void(0)" onclick="<?=$view_js;?>">
 									<i class="ti ti-file-text me-1"></i><?=$file_name;?>
 								</a>
-								<?php elseif($is_excel): ?>
+								<?php elseif($is_office): ?>
 								<a href="<?=$file_path;?>"<?=$preview_att;?>>
-									<i class="ti ti-file-spreadsheet me-1"></i><?=$file_name;?>
+									<i class="ti <?=$office_icons[$ext_lower];?> me-1"></i><?=$file_name;?>
 								</a>
 								<?php else: ?>
 								<a href="<?=$file_path;?>" target="_blank">
@@ -267,7 +269,7 @@
 									<button type="button" class="btn btn-sm btn-info" onclick="<?=$view_js;?>">
 										<i class="ti ti-eye"></i> View
 									</button>
-									<?php elseif($is_excel): ?>
+									<?php elseif($is_office): ?>
 									<button type="button" class="btn btn-sm btn-info"<?=$preview_att;?>>
 										<i class="ti ti-eye"></i> View
 									</button>
@@ -409,7 +411,7 @@
       </div>
     </div>
 
-    <!-- File preview (Excel receipts), shared with Other Files -->
+    <!-- File preview (Excel and Word receipts), shared with Other Files -->
     <div class="modal fade" id="filePreviewModal" tabindex="-1" aria-hidden="true"
          data-viewer="<?=base_url('assets/js/file-preview/viewer.html');?>?v=<?=filemtime(FCPATH . 'assets/js/file-preview/viewer.html');?>">
       <div class="modal-dialog modal-xl modal-dialog-centered">
