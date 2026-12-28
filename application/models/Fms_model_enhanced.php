@@ -2008,4 +2008,27 @@ class Fms_model_enhanced extends CI_Model{
     }
 
     // ==================== END EMAIL NOTIFICATION PREFERENCES ====================
+
+    // ==================== SHARED ACCOUNTS ====================
+
+    private $password_lock_supported = NULL;
+
+    /** users.password_locked exists (Part 5 of db/database_update.sql) */
+    public function password_lock_supported(){
+        if($this->password_lock_supported === NULL){
+            $this->password_lock_supported = $this->db->field_exists('password_locked', 'users');
+        }
+        return $this->password_lock_supported;
+    }
+
+    /**
+     * A shared account, such as the reviewer account: a Super Admin sets its password in the
+     * database, so Forgot Password and Change Password must leave it alone (otherwise one
+     * person could lock everybody else out).
+     */
+    public function is_password_locked($user_id){
+        if(!$this->password_lock_supported()) return FALSE;
+        $row = $this->db->select('password_locked')->where('user_id', (int)$user_id)->get('users')->row_array();
+        return $row && (int)$row['password_locked'] === 1;
+    }
 }

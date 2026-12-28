@@ -13,6 +13,9 @@
 --         Material). New tables `deliverables`, `deliverable_files` and
 --         `deliverable_access`, and a new role `deliverable_viewer` for accounts
 --         that may open only the deliverables shared with them.
+-- Part 5  users.password_locked: marks a shared account (the reviewer account)
+--         whose password only a Super Admin sets, in the database. Forgot
+--         Password and Change Password leave it alone. 0 for everyone.
 --
 -- Data   : no existing row is changed. All existing Forex rates keep partner_id
 --          NULL, which makes them the shared default rates, so every expense
@@ -38,6 +41,7 @@
 --   SHOW TABLES LIKE 'deliverable%';                 -- 3 tables
 --   SELECT role_id, role_name FROM `roles` WHERE role_name = 'deliverable_viewer';
 --   SELECT code, title FROM `deliverables`;          -- D5.1 Training Material
+--   SHOW COLUMNS FROM `users` LIKE 'password_locked';
 --
 -- HOW TO UNDO
 --   Part 1 (discards every user's saved preference):
@@ -57,6 +61,8 @@
 --     DROP TABLE `deliverable_files`;
 --     DROP TABLE `deliverables`;
 --     DELETE FROM `roles` WHERE `role_name` = 'deliverable_viewer';
+--   Part 5 (the reviewer account's password can then be reset and changed again):
+--     ALTER TABLE `users` DROP COLUMN `password_locked`;
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -248,3 +254,25 @@ SELECT 'D5.1', 'Training Material',
        'Report and training materials of the GREATER training events (WP5 Training and coaching).'
 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM `deliverables` WHERE `code` = 'D5.1');
+
+-- ---------------------------------------------------------------------
+-- Part 5: users.password_locked
+-- ---------------------------------------------------------------------
+
+SET @fms_column_exists := (
+  SELECT COUNT(*)
+  FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'users'
+    AND COLUMN_NAME = 'password_locked'
+);
+
+SET @fms_statement := IF(
+  @fms_column_exists = 0,
+  'ALTER TABLE `users` ADD COLUMN `password_locked` tinyint(1) NOT NULL DEFAULT ''0'' COMMENT ''1 = shared account: password set by a Super Admin only, Forgot/Change Password refused'' AFTER `force_password_change`',
+  'SELECT ''users.password_locked already exists, nothing to do'' AS result'
+);
+
+PREPARE fms_update FROM @fms_statement;
+EXECUTE fms_update;
+DEALLOCATE PREPARE fms_update;

@@ -107,6 +107,14 @@ class Login extends CI_Controller {
 			return;
 		}
 
+		// A shared account (the reviewer account) keeps the password the GREATER project gave out
+		if($this->fmsm_enhanced->is_password_locked($user['user_id'])){
+			log_message('info', 'Password reset refused for shared account: ' . $email);
+			$this->session->set_flashdata('msg', 'This is a shared account: its password cannot be reset here. Please ask the GREATER project coordination for the sign-in details.');
+			redirect('forgotPassword');
+			return;
+		}
+
 		// Generate a random password
 		$chars       = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#!';
 		$new_password = '';

@@ -4170,6 +4170,11 @@ class Fms extends CI_Controller {
 		$new_pass     = $this->input->post('new_password');
 		$confirm_pass = $this->input->post('confirm_password');
 
+		if($this->fmsm_enhanced->is_password_locked($user_id)){
+			$this->session->set_flashdata('password_error', 'This is a shared account: its password is managed by the GREATER project and cannot be changed here.');
+			redirect('profile#change-password');
+		}
+
 		if(empty($current_pass) || empty($new_pass) || empty($confirm_pass)){
 			$this->session->set_flashdata('password_error', 'All password fields are required.');
 			redirect('profile#change-password');
@@ -4564,11 +4569,13 @@ class Fms extends CI_Controller {
 	// ============================================================
 
 	public function changePassword(){
+		$this->refuse_locked_password();
 		$this->data['title'] = 'Set Your New Password – GREATER FMS';
 		$this->load->view('pages/change_password_forced', $this->data);
 	}
 
 	public function processChangePassword(){
+		$this->refuse_locked_password();
 		$user_id      = $this->session->userdata('fms_user_id');
 		$new_pass     = $this->input->post('new_password');
 		$confirm_pass = $this->input->post('confirm_password');
@@ -4604,6 +4611,19 @@ class Fms extends CI_Controller {
 
 		$this->session->set_flashdata('success', 'Password set successfully. Welcome to GREATER FMS!');
 		redirect('/');
+	}
+
+	/** A shared account (the reviewer account): its password is set by a Super Admin only */
+	private function refuse_locked_password(){
+		$user_id = (int)$this->session->userdata('fms_user_id');
+		if(!$user_id || !$this->fmsm_enhanced->is_password_locked($user_id)){
+			return;
+		}
+		// Never leave a shared account stuck on the forced password change
+		$this->db->where('user_id', $user_id)->update('users', array('force_password_change' => 0));
+		$this->session->unset_userdata('fms_force_change');
+		$this->session->set_flashdata('error', 'This is a shared account: its password is managed by the GREATER project and cannot be changed here.');
+		redirect($this->auth_manager->is_deliverable_viewer() ? 'deliverables' : '/');
 	}
 
 	// ============================================================
