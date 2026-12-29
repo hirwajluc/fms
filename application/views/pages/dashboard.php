@@ -219,6 +219,9 @@
                   <?php if($c['timesheets_waiting'] > count($dash['waiting_timesheets'])): ?>
                     <p class="dash-note"><a href="<?=site_url('timesheets');?>">See all <?=number_format($c['timesheets_waiting']);?> on Timesheets</a></p>
                   <?php endif; ?>
+                  <?php if($c['timesheets_waiting'] > 1): ?>
+                    <p class="dash-note"><i class="ti ti-user-check me-1" aria-hidden="true"></i><a href="<?=site_url('timesheets');?>#approve-by-person">Approve by person</a>: all waiting timesheets of one staff member in one step.</p>
+                  <?php endif; ?>
                 <?php endif; ?>
                 <?php if($c['expenses_waiting']): ?>
                   <p class="dash-note"><i class="ti ti-receipt me-1" aria-hidden="true"></i><?=$plural($c['expenses_waiting'], 'expense');?> of your institution <?=$c['expenses_waiting'] == 1 ? 'awaits' : 'await';?> approval by the project administrators.</p>

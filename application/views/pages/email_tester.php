@@ -74,6 +74,7 @@
                         <option value="timesheet_submitted">Timesheet Submitted (admin notification)</option>
                         <option value="timesheets_submitted">Several Monthly Timesheets Submitted (admin notification)</option>
                         <option value="timesheet_approved">Timesheet Approved (staff notification)</option>
+                        <option value="timesheets_approved">Several Timesheets Approved at Once (staff notification)</option>
                         <option value="timesheet_rejected">Timesheet Rejected (staff notification)</option>
                       </optgroup>
                       <optgroup label="Expenses">
@@ -147,6 +148,11 @@
                         <tr>
                           <td><span class="badge bg-label-success">timesheet_approved</span></td>
                           <td>Admin/coordinator approves timesheet</td>
+                          <td>Staff member</td>
+                        </tr>
+                        <tr>
+                          <td><span class="badge bg-label-success">timesheets_approved</span></td>
+                          <td>Admin/coordinator approves several timesheets of one person at once</td>
                           <td>Staff member</td>
                         </tr>
                         <tr>

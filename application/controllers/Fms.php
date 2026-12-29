@@ -370,7 +370,8 @@ class Fms extends CI_Controller {
 		if($this->auth_manager->is_super_admin() || $this->auth_manager->is_admin()){
 			$this->data['timesheets'] = $this->fmsm_enhanced->get_all_timesheets();
 		} else if($this->auth_manager->is_coordinator()){
-			$partner_id = $this->session->userdata('fms_partner_id');
+			// A coordinator without a partner sees nothing (an empty partner would mean every partner)
+			$partner_id = (int)$this->session->userdata('fms_partner_id') ?: -1;
 			$this->data['timesheets'] = $this->fmsm_enhanced->get_all_timesheets(NULL, $partner_id);
 		} else {
 			$user_id = $this->session->userdata('fms_user_id');
@@ -383,6 +384,7 @@ class Fms extends CI_Controller {
 		}
 		unset($row);
 
+		$this->data['approval_groups'] = $this->timesheet_approval_groups($this->data['timesheets']);
 		$this->data['all_partners'] = $this->fmsm_enhanced->get_all_partners();
 		$this->load->view('pages/timesheets', $this->data);
 	}
@@ -1014,6 +1016,10 @@ class Fms extends CI_Controller {
 		if(!$this->auth_manager->is_super_admin() && !$this->auth_manager->is_admin() && !$this->auth_manager->is_coordinator()){
 			show_error('Access Denied: Only coordinators and administrators can approve timesheets.', 403);
 		}
+		if(!$this->can_approve_timesheet($this->fmsm_enhanced->get_timesheet_by_id($timesheet_id))){
+			$this->session->set_flashdata('error', 'This timesheet is not waiting for your approval.');
+			redirect('timesheets');
+		}
 
 		$approver_id = $this->session->userdata('fms_user_id');
 		$comments = $this->input->post('comments');
@@ -1042,6 +1048,10 @@ class Fms extends CI_Controller {
 		if(!$this->auth_manager->is_super_admin() && !$this->auth_manager->is_admin() && !$this->auth_manager->is_coordinator()){
 			show_error('Access Denied: Only coordinators and administrators can reject timesheets.', 403);
 		}
+		if(!$this->can_approve_timesheet($this->fmsm_enhanced->get_timesheet_by_id($timesheet_id))){
+			$this->session->set_flashdata('error', 'This timesheet is not waiting for your approval.');
+			redirect('timesheets');
+		}
 
 		$comments = $this->input->post('comments');
 
@@ -1065,6 +1075,139 @@ class Fms extends CI_Controller {
 		}
 
 		redirect('timesheets');
+	}
+
+	/**
+	 * Approve several waiting timesheets of one person at once ("Approve by person" on the
+	 * Timesheets page). Each one is approved exactly as with the single Approve button
+	 * (approver, date, signature, comments); the person gets one email for all of them.
+	 */
+	public function approveTimesheets(){
+		if(!$this->auth_manager->is_admin() && !$this->auth_manager->is_coordinator()){
+			show_error('Access Denied: Only coordinators and administrators can approve timesheets.', 403);
+		}
+		if($this->input->method() !== 'post'){
+			redirect('timesheets');
+		}
+
+		$person_id = (int)$this->input->post('user_id');
+		$ids       = array_values(array_unique(array_filter(array_map('intval', (array)$this->input->post('timesheet_ids')))));
+		$comments  = trim((string)$this->input->post('comments'));
+		if(!$person_id || !$ids){
+			$this->session->set_flashdata('error', 'Choose a person and at least one timesheet to approve.');
+			redirect('timesheets');
+		}
+
+		// Only this person's timesheets that are still waiting for this user's approval
+		$approve = array();
+		foreach($ids as $id){
+			$ts = $this->fmsm_enhanced->get_timesheet_by_id($id);
+			if($ts && (int)$ts['user_id'] === $person_id && $this->can_approve_timesheet($ts)){
+				$approve[] = $ts;
+			}
+		}
+		$skipped = count($ids) - count($approve);
+		if(!$approve){
+			$this->session->set_flashdata('error', 'None of the chosen timesheets is waiting for your approval any more. Nothing was changed.');
+			redirect('timesheets');
+		}
+		usort($approve, function($a, $b){
+			return ((int)$a['year'] * 100 + (int)$a['month']) - ((int)$b['year'] * 100 + (int)$b['month']);
+		});
+
+		$approver_id = (int)$this->session->userdata('fms_user_id');
+		$signature   = $this->fmsm_enhanced->get_signature_by_user_id($approver_id);
+		$this->db->trans_start();
+		foreach($approve as $ts){
+			$this->fmsm_enhanced->approve_timesheet($ts['timesheet_id'], $approver_id, $comments === '' ? NULL : $comments, $signature);
+		}
+		$this->db->trans_complete();
+		if(!$this->db->trans_status()){
+			$this->session->set_flashdata('error', 'The timesheets could not be approved, so nothing was changed. Please try again.');
+			redirect('timesheets');
+		}
+
+		$name   = trim($approve[0]['first_name'] . ' ' . $approve[0]['last_name']);
+		$labels = array();
+		foreach($approve as $ts){
+			$label    = date('F Y', mktime(0, 0, 0, (int)$ts['month'], 1, (int)$ts['year']));
+			$labels[] = $label;
+			$this->fmsm_enhanced->log_activity($approver_id, 'approve', 'timesheet', (int)$ts['timesheet_id'],
+				'Approved the ' . $label . ' timesheet of ' . $name . (count($approve) > 1 ? ' (' . count($approve) . ' approved at once)' : ''));
+		}
+
+		// One email for all of them
+		$owner = $this->fmsm_enhanced->get_user_by_id($person_id);
+		if($owner && !empty($owner['email'])){
+			$owner_name = trim(($owner['first_name'] ?? '') . ' ' . ($owner['last_name'] ?? ''));
+			$this->fms_mailer->timesheets_approved($approve, $owner['email'], $owner_name);
+		}
+
+		$n = count($approve);
+		$message = 'Approved ' . ($n === 1 ? '1 timesheet' : $n . ' timesheets') . ' of ' . htmlspecialchars($name) . ': ' . $this->join_labels($labels) . '.';
+		if($skipped){
+			$message .= ' ' . ($skipped === 1 ? '1 chosen timesheet was' : $skipped . ' chosen timesheets were') . ' skipped because '
+			          . ($skipped === 1 ? 'it is' : 'they are') . ' no longer waiting for your approval.';
+		}
+		$this->session->set_flashdata('success', $message);
+		redirect('timesheets');
+	}
+
+	/**
+	 * Who may approve or reject a timesheet: Super Admins and Admins for any partner, a
+	 * coordinator only for their own partner, and only while it waits for approval (submitted).
+	 */
+	private function can_approve_timesheet($timesheet){
+		if(!$timesheet || ($timesheet['status'] ?? '') !== 'submitted'){
+			return FALSE;
+		}
+		if($this->auth_manager->is_admin()){
+			return TRUE;
+		}
+		$partner_id = (int)$this->session->userdata('fms_partner_id');
+		return $this->auth_manager->is_coordinator() && $partner_id > 0 && (int)$timesheet['partner_id'] === $partner_id;
+	}
+
+	/**
+	 * The timesheets this user may approve, per person, for "Approve by person":
+	 * people by name, each person's months oldest first.
+	 */
+	private function timesheet_approval_groups($timesheets){
+		$groups = array();
+		foreach($timesheets as $row){
+			if(!$this->can_approve_timesheet($row)){
+				continue;
+			}
+			$uid = (int)$row['user_id'];
+			if(!isset($groups[$uid])){
+				$groups[$uid] = array(
+					'user_id' => $uid,
+					'name'    => trim($row['first_name'] . ' ' . $row['last_name']),
+					'partner' => (string)($row['partner_name'] ?? ''),
+					'hours'   => 0,
+					'items'   => array(),
+				);
+			}
+			$groups[$uid]['hours']  += (float)$row['total_hours'];
+			$groups[$uid]['items'][] = array(
+				'timesheet_id' => (int)$row['timesheet_id'],
+				'year'         => (int)$row['year'],
+				'month'        => (int)$row['month'],
+				'hours'        => (float)$row['total_hours'],
+				'category'     => (string)($row['staff_category'] ?? ''),
+				'submitted_at' => $row['submitted_at'],
+			);
+		}
+		foreach($groups as &$g){
+			usort($g['items'], function($a, $b){
+				return ($a['year'] * 100 + $a['month']) - ($b['year'] * 100 + $b['month']);
+			});
+		}
+		unset($g);
+		uasort($groups, function($a, $b){
+			return strcasecmp($a['name'], $b['name']) ?: strcasecmp($a['partner'], $b['partner']);
+		});
+		return array_values($groups);
 	}
 
 	public function viewTimesheet($timesheet_id){
@@ -4689,6 +4832,12 @@ class Fms extends CI_Controller {
 				$ok = $this->fms_mailer->timesheets_submitted($mock_many, 'Jane Smith', [$to]); break;
 			case 'timesheet_approved':
 				$ok = $this->fms_mailer->timesheet_approved($mock_ts, $to, 'Jane Smith'); break;
+			case 'timesheets_approved':
+				$mock_many = [];
+				foreach([[10, 2025, 52], [11, 2025, 40], [12, 2025, 36]] as $i => $p){
+					$mock_many[] = array_merge($mock_ts, ['timesheet_id' => $i + 1, 'month' => $p[0], 'year' => $p[1], 'total_hours' => $p[2]]);
+				}
+				$ok = $this->fms_mailer->timesheets_approved($mock_many, $to, 'Jane Smith'); break;
 			case 'timesheet_rejected':
 				$ok = $this->fms_mailer->timesheet_rejected($mock_ts, $to, 'Jane Smith', 'Missing daily breakdown for week 3.'); break;
 			case 'expense_approved':

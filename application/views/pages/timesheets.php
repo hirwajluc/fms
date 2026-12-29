@@ -108,6 +108,13 @@
                     <a href="<?=base_url();?>newTimesheet" class="btn btn-info btn-sm me-2">
                       <span class="tf-icons ti ti-upload me-1"></span> Submit New Timesheet
                     </a>
+                    <?php if(!empty($approval_groups)): ?>
+                    <button type="button" class="btn btn-primary btn-sm me-2" data-bs-toggle="modal" data-bs-target="#approvePersonModal"
+                            title="<?=count($approval_groups) == 1 ? '1 person has' : count($approval_groups) . ' people have';?> timesheets waiting for your approval">
+                      <span class="tf-icons ti ti-user-check me-1"></span> Approve by person
+                      <span class="badge rounded-pill bg-white text-primary ms-1"><?=count($approval_groups);?></span>
+                    </button>
+                    <?php endif; ?>
                     <?php if($this->auth_manager->is_super_admin() || $this->auth_manager->is_admin() || $this->auth_manager->is_coordinator()): ?>
                     <button type="button" class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#generateTsReportModal">
                       <span class="tf-icons ti ti-file-download me-1"></span> Generate Report
@@ -175,6 +182,13 @@
                       </tr>
                     </thead>
 					<tbody>
+						<?php
+							// Timesheets waiting for this user's approval, per person ("Approve all" under the name)
+							$approve_counts = array();
+							foreach(($approval_groups ?? array()) as $g){
+								$approve_counts[(int)$g['user_id']] = count($g['items']);
+							}
+						?>
 						<?php foreach ($timesheets as $timesheet) {
 									// Status badge color
 									$status_badge = '';
@@ -206,6 +220,12 @@
 							<td></td>
 							<td>
 								<strong><?=$timesheet['first_name'].' '.$timesheet['last_name'];?></strong>
+								<?php $n_wait = $approve_counts[(int)$timesheet['user_id']] ?? 0; ?>
+								<?php if($timesheet['status'] == 'submitted' && $n_wait > 1): ?>
+								<div><button type="button" class="btn btn-link btn-sm p-0 text-success text-nowrap" data-approve-person="<?=(int)$timesheet['user_id'];?>">
+									<i class="ti ti-checks me-1"></i>Approve all <?=$n_wait;?>
+								</button></div>
+								<?php endif; ?>
 							</td>
 							<td><?=isset($timesheet['partner_name']) ? $timesheet['partner_name'] : 'N/A';?></td>
 							<td><?=$month_name.' '.$timesheet['year'];?></td>
@@ -282,6 +302,76 @@
 
     <!-- Drag Target Area To SlideIn Menu On Small Screens -->
     <div class="drag-target"></div>
+
+    <?php if(!empty($approval_groups)): ?>
+    <!-- Approve by person: all waiting timesheets of one staff member in one step -->
+    <div class="modal fade" id="approvePersonModal" tabindex="-1" aria-labelledby="approvePersonTitle" aria-hidden="true">
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content" method="POST" action="<?=base_url('approveTimesheets');?>" id="approvePersonForm">
+          <div class="modal-header">
+            <h5 class="modal-title" id="approvePersonTitle"><i class="ti ti-user-check me-1"></i> Approve by person</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p class="text-muted mb-3">Choose a staff member to see every timesheet of theirs that is waiting for your approval, then approve them together. Untick any month you want to check first.</p>
+            <label class="form-label" for="approvePerson">Staff member</label>
+            <select class="form-select" id="approvePerson" name="user_id" required>
+              <option value="">Choose a person…</option>
+              <?php foreach($approval_groups as $g):
+                $n = count($g['items']);
+                $label = $g['name'] . ($this->auth_manager->is_admin() && $g['partner'] !== '' ? ' (' . $g['partner'] . ')' : '')
+                       . ' – ' . ($n == 1 ? '1 timesheet' : $n . ' timesheets') . ', ' . number_format($g['hours'], 2) . ' hrs'; ?>
+              <option value="<?=(int)$g['user_id'];?>"><?=htmlspecialchars($label);?></option>
+              <?php endforeach; ?>
+            </select>
+
+            <?php foreach($approval_groups as $g): ?>
+            <div class="approve-person-group d-none mt-3" data-user="<?=(int)$g['user_id'];?>">
+              <div class="table-responsive border rounded">
+                <table class="table table-sm align-middle mb-0">
+                  <thead>
+                    <tr>
+                      <th style="width:2.5rem"><input type="checkbox" class="form-check-input approve-all" checked disabled aria-label="Select all timesheets of <?=htmlspecialchars($g['name']);?>"></th>
+                      <th>Period</th>
+                      <th class="d-none d-md-table-cell">Staff Category</th>
+                      <th class="text-end">Hours</th>
+                      <th class="d-none d-md-table-cell">Submitted</th>
+                      <th><span class="visually-hidden">View</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <?php foreach($g['items'] as $it):
+                      $period = date('F Y', mktime(0, 0, 0, $it['month'], 1, $it['year'])); ?>
+                    <tr>
+                      <td><input type="checkbox" class="form-check-input approve-one" name="timesheet_ids[]" value="<?=$it['timesheet_id'];?>"
+                                 data-hours="<?=$it['hours'];?>" checked disabled aria-label="<?=htmlspecialchars($period);?>"></td>
+                      <td><?=htmlspecialchars($period);?></td>
+                      <td class="d-none d-md-table-cell"><?=htmlspecialchars($it['category'] !== '' ? $it['category'] : 'N/A');?></td>
+                      <td class="text-end text-nowrap"><?=number_format($it['hours'], 2);?> hrs</td>
+                      <td class="d-none d-md-table-cell"><?=!empty($it['submitted_at']) ? date('M d, Y', strtotime($it['submitted_at'])) : '–';?></td>
+                      <td class="text-end"><a href="<?=base_url('viewTimesheet/' . $it['timesheet_id']);?>" target="_blank" rel="noopener" class="btn btn-sm btn-outline-info" title="Open this timesheet in a new tab"><i class="ti ti-eye"></i></a></td>
+                    </tr>
+                    <?php endforeach; ?>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <?php endforeach; ?>
+
+            <p class="small text-muted mt-2 mb-3" id="approvePersonSummary" aria-live="polite"></p>
+
+            <label class="form-label" for="approvePersonComments">Comments <span class="text-muted">(optional, added to every approved timesheet)</span></label>
+            <textarea class="form-control" id="approvePersonComments" name="comments" rows="2" placeholder="Approval comments…"></textarea>
+            <p class="small text-muted mt-2 mb-0"><i class="ti ti-info-circle me-1"></i>Each timesheet is approved as with the single Approve button, with your signature from Settings. The staff member receives one email for all of them.</p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-success" id="approvePersonSubmit" disabled><i class="ti ti-checks me-1"></i><span>Approve</span></button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <?php endif; ?>
 
     <!-- Generate Timesheet Report Modal -->
     <div class="modal fade" id="generateTsReportModal" tabindex="-1" aria-hidden="true">
@@ -618,6 +708,74 @@
             }
         });
     }
+
+    // ── Approve by person ───────────────────────────────────────────
+    (function () {
+        var modalEl = document.getElementById('approvePersonModal');
+        if (!modalEl) { return; }
+        var form    = document.getElementById('approvePersonForm');
+        var select  = document.getElementById('approvePerson');
+        var button  = document.getElementById('approvePersonSubmit');
+        var summary = document.getElementById('approvePersonSummary');
+        var groups  = modalEl.querySelectorAll('.approve-person-group');
+
+        function refresh() {
+            var group = modalEl.querySelector('.approve-person-group[data-user="' + select.value + '"]');
+            var n = 0, hours = 0, total = 0;
+            if (group) {
+                group.querySelectorAll('.approve-one').forEach(function (box) {
+                    total++;
+                    if (box.checked) { n++; hours += parseFloat(box.dataset.hours) || 0; }
+                });
+                var all = group.querySelector('.approve-all');
+                all.checked = n === total;
+                all.indeterminate = n > 0 && n < total;
+            }
+            button.disabled = n === 0;
+            button.querySelector('span').textContent = n === 1 ? 'Approve 1 timesheet' : (n ? 'Approve ' + n + ' timesheets' : 'Approve');
+            summary.textContent = group ? n + ' of ' + total + ' selected, ' + hours.toFixed(2) + ' hrs' : '';
+        }
+
+        function showPerson(userId) {
+            select.value = String(userId || '');
+            groups.forEach(function (group) {
+                var on = group.dataset.user === select.value;
+                group.classList.toggle('d-none', !on);
+                // only the chosen person's boxes are sent
+                group.querySelectorAll('input').forEach(function (input) { input.disabled = !on; });
+            });
+            refresh();
+        }
+
+        select.addEventListener('change', function () { showPerson(select.value); });
+        form.addEventListener('change', function (e) {
+            if (e.target.classList.contains('approve-all')) {
+                e.target.closest('.approve-person-group').querySelectorAll('.approve-one').forEach(function (box) { box.checked = e.target.checked; });
+            }
+            if (e.target !== select) { refresh(); }
+        });
+        form.addEventListener('submit', function (e) {
+            if (button.disabled) { e.preventDefault(); return; }
+            button.disabled = true;
+            button.querySelector('span').textContent = 'Approving…';
+        });
+
+        // "Approve all N" under a name opens the window for that person
+        document.addEventListener('click', function (e) {
+            var link = e.target.closest('[data-approve-person]');
+            if (!link) { return; }
+            showPerson(link.getAttribute('data-approve-person'));
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        });
+        // With a single person waiting, choose them straight away
+        modalEl.addEventListener('show.bs.modal', function () {
+            if (!select.value && select.options.length === 2) { showPerson(select.options[1].value); }
+        });
+        // Link from the dashboard: timesheets#approve-by-person
+        if (window.location.hash === '#approve-by-person') {
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    })();
     </script>
 
     <script>

@@ -204,6 +204,46 @@ class Fms_mailer {
         return $this->_send_notification($staff_email, $staff_name, $subject, $body);
     }
 
+    /** Several timesheets of one person approved at once — one email for all of them */
+    public function timesheets_approved($timesheets, $staff_email, $staff_name){
+        $timesheets = array_values((array)$timesheets);
+        if(!$timesheets){
+            return true;
+        }
+        if(count($timesheets) === 1){
+            return $this->timesheet_approved($timesheets[0], $staff_email, $staff_name);
+        }
+        $subject = 'Your Timesheets Have Been Approved – ' . count($timesheets) . ' months';
+        $app_url = $this->_app_url();
+
+        $months = '';
+        $total  = 0;
+        foreach($timesheets as $ts){
+            $total  += (float)$ts['total_hours'];
+            $months .= '<a href="' . $app_url . 'viewTimesheet/' . (int)$ts['timesheet_id'] . '" style="color:#4CAF50;text-decoration:none;">'
+                     . $this->_month_name($ts['month']) . ' ' . (int)$ts['year'] . '</a>'
+                     . ' &ndash; ' . number_format($ts['total_hours'], 2) . ' hrs<br>';
+        }
+
+        $body = $this->_wrap(
+            'Timesheets Approved',
+            '#4CAF50',
+            '✓ Timesheets Approved',
+            "Hello <strong>" . htmlspecialchars($staff_name) . "</strong>,<br><br>
+             Great news! " . count($timesheets) . " of your timesheets have been <strong style='color:#4CAF50;'>approved</strong>.",
+            $this->_info_table([
+                'Months'      => $months,
+                'Total Hours' => number_format($total, 2) . ' hrs',
+                'Status'      => '<span style="color:#4CAF50;font-weight:700;">Approved</span>',
+                'Approved On' => date('d M Y, H:i'),
+            ]),
+            'View Timesheets',
+            $app_url . 'timesheets'
+        );
+
+        return $this->_send_notification($staff_email, $staff_name, $subject, $body);
+    }
+
     /** Timesheet rejected — notify the staff member */
     public function timesheet_rejected($timesheet, $staff_email, $staff_name, $reason){
         $subject = 'Your Timesheet Requires Revision – ' . $this->_month_name($timesheet['month']) . ' ' . $timesheet['year'];
