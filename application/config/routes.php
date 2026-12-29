@@ -78,6 +78,8 @@ $route['downloadTimesheetPDF/(:num)'] = 'fms/downloadTimesheetPDF/$1';
 $route['uploadTimesheetSignature'] = 'fms/uploadTimesheetSignature';
 $route['approveTimesheet/(:num)'] = 'fms/approveTimesheet/$1';
 $route['approveTimesheets'] = 'fms/approveTimesheets';
+$route['personTimesheets/(:num)'] = 'fms/personTimesheets/$1';
+$route['personTimesheetsPDF/(:num)'] = 'fms/personTimesheetsPDF/$1';
 $route['rejectTimesheet/(:num)'] = 'fms/rejectTimesheet/$1';
 
 // Monthly Reports routes

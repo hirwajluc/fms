@@ -108,6 +108,9 @@
                     <a href="<?=base_url();?>newTimesheet" class="btn btn-info btn-sm me-2">
                       <span class="tf-icons ti ti-upload me-1"></span> Submit New Timesheet
                     </a>
+                    <a href="<?=base_url('personTimesheets/' . (int)$this->session->userdata('fms_user_id'));?>" class="btn btn-outline-primary btn-sm me-2" title="All your approved timesheets, by year or for all time">
+                      <span class="tf-icons ti ti-calendar-stats me-1"></span> My approved timesheets
+                    </a>
                     <?php if(!empty($approval_groups)): ?>
                     <button type="button" class="btn btn-primary btn-sm me-2" data-bs-toggle="modal" data-bs-target="#approvePersonModal"
                             title="<?=count($approval_groups) == 1 ? '1 person has' : count($approval_groups) . ' people have';?> timesheets waiting for your approval">
@@ -219,7 +222,7 @@
 						<tr>
 							<td></td>
 							<td>
-								<strong><?=$timesheet['first_name'].' '.$timesheet['last_name'];?></strong>
+								<a href="<?=base_url('personTimesheets/' . (int)$timesheet['user_id']);?>" class="text-body" title="All approved timesheets of <?=htmlspecialchars(trim($timesheet['first_name'].' '.$timesheet['last_name']), ENT_QUOTES);?>"><strong><?=$timesheet['first_name'].' '.$timesheet['last_name'];?></strong></a>
 								<?php $n_wait = $approve_counts[(int)$timesheet['user_id']] ?? 0; ?>
 								<?php if($timesheet['status'] == 'submitted' && $n_wait > 1): ?>
 								<div><button type="button" class="btn btn-link btn-sm p-0 text-success text-nowrap" data-approve-person="<?=(int)$timesheet['user_id'];?>">

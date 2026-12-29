@@ -557,6 +557,37 @@ class Fms_model_enhanced extends CI_Model{
         return $this->update_timesheet($timesheet_id, $data);
     }
 
+    /** Daily entries of several timesheets, in date order. */
+    public function get_timesheet_details_for($timesheet_ids){
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array)$timesheet_ids))));
+        if(!$ids){
+            return array();
+        }
+        return $this->db->where_in('timesheet_id', $ids)
+                        ->order_by('date', 'ASC')->order_by('detail_id', 'ASC')
+                        ->get('timesheet_details')->result_array();
+    }
+
+    /**
+     * People with approved timesheets, optionally only those of one partner:
+     * user_id, first_name, last_name, partner_name, months (approved timesheets), by name.
+     */
+    public function get_people_with_approved_timesheets($partner_id = NULL){
+        $sql = "SELECT t.user_id, s.first_name, s.last_name, MAX(p.name) AS partner_name, COUNT(*) AS months
+                FROM timesheets t
+                JOIN users u ON u.user_id = t.user_id
+                JOIN staff s ON s.staff_id = u.staff_id
+                LEFT JOIN partners p ON p.partner_id = t.partner_id
+                WHERE t.status = 'approved'";
+        $args = array();
+        if($partner_id){
+            $sql .= ' AND t.partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        $sql .= ' GROUP BY t.user_id, s.first_name, s.last_name ORDER BY s.first_name, s.last_name';
+        return $this->db->query($sql, $args)->result_array();
+    }
+
     public function get_timesheet_details($timesheet_id){
         return $this->db->where('timesheet_id', $timesheet_id)
                        ->order_by('date', 'ASC')

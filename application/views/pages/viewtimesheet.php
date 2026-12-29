@@ -96,17 +96,20 @@
               }
             ?>
             <div class="container-xxl flex-grow-1 container-p-y">
-              <div class="d-flex justify-content-between align-items-center mb-4">
-                <h4 class="fw-bold">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+                <h4 class="fw-bold mb-0">
                   <span class="text-muted fw-light">Timesheets /</span>
                   <?=$month_name.' '.$timesheet['year'];?> - <?=$timesheet['first_name'].' '.$timesheet['last_name'];?>
                 </h4>
-                <div class="btn-group" role="group">
+                <div class="d-flex flex-wrap gap-2">
                   <?php if($timesheet['status'] == 'approved'): ?>
                     <a href="<?=base_url();?>downloadTimesheetPDF/<?=$timesheet['timesheet_id'];?>" class="btn btn-info">
                       <i class="ti ti-download me-1"></i> Download PDF
                     </a>
                   <?php endif; ?>
+                  <a href="<?=base_url('personTimesheets/' . (int)$timesheet['user_id']) . '?year=' . (int)$timesheet['year'];?>" class="btn btn-outline-primary" title="All approved timesheets of this person, by year or for all time">
+                    <i class="ti ti-calendar-stats me-1"></i> All approved months
+                  </a>
                   <?php if(!empty($can_change)): ?>
                     <a href="<?=base_url('editTimesheet/'.(int)$timesheet['timesheet_id']);?>" class="btn btn-warning">
                       <i class="ti ti-edit me-1"></i> Edit

@@ -1267,6 +1267,243 @@ class Fms extends CI_Controller {
 		$this->load->view('pages/viewtimesheet', $this->data);
 	}
 
+	/**
+	 * All approved timesheets of one person at once, for one year or the whole project:
+	 * hours per month and work package, a work package summary and every daily entry.
+	 * ?year=YYYY (default: the latest year with an approved timesheet) or ?year=all.
+	 */
+	public function personTimesheets($user_id){
+		$this->data = array_merge($this->data, $this->person_timesheets_data($user_id));
+		$this->data['title'] = 'FMS - Approved Timesheets - ' . $this->data['person_name'];
+		$this->load->view('pages/person_timesheets', $this->data);
+	}
+
+	/** The same selection as one PDF: a summary page, then each month's signed timesheet. */
+	public function personTimesheetsPDF($user_id){
+		$v = $this->person_timesheets_data($user_id);
+		if(!$v['months']){
+			show_error('There is no approved timesheet for this period.', 404);
+		}
+		if(function_exists('set_time_limit')){
+			@set_time_limit(180);
+		}
+
+		// Each month exactly as its own PDF; their styles are the same, so one copy is kept
+		$style = '';
+		$pages = array();
+		foreach($v['months'] as $m){
+			$ts = $this->fmsm_enhanced->get_timesheet_by_id($m['timesheet_id']);
+			if($ts['total_hours'] === NULL){
+				$ts['total_hours'] = $m['hours'];   // older rows without a stored total
+			}
+			$html = $this->generateTimesheetPDF($ts, $this->fmsm_enhanced->get_timesheet_details($ts['timesheet_id']),
+				$this->fmsm_enhanced->get_timesheet_work_package_summary($ts['timesheet_id']));
+			if($style === '' && preg_match('#<style[^>]*>(.*?)</style>#s', $html, $sm)){
+				$style = $sm[1];
+			}
+			if(preg_match('#<body[^>]*>(.*)</body>#s', $html, $bm)){
+				$pages[] = $bm[1];
+			}
+		}
+
+		$html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>' . $style . $this->person_summary_pdf_css() . '</style></head><body>'
+		      . $this->person_summary_pdf_html($v);
+		foreach($pages as $page){
+			$html .= '<div style="page-break-before: always;">' . $page . '</div>';
+		}
+		$html .= '</body></html>';
+
+		require_once APPPATH . '../vendor/autoload.php';
+		try {
+			$dompdf = new \Dompdf\Dompdf();
+			$dompdf->set_option('enable_remote', true);
+			$dompdf->load_html($html);
+			$dompdf->render();
+		} catch(Exception $e) {
+			show_error('Error generating PDF: ' . $e->getMessage(), 500);
+			return;
+		}
+		$name = preg_replace('/[^A-Za-z0-9]+/', '-', trim($v['person_name'])) ?: 'Staff';
+		$dompdf->stream('Approved-Timesheets-' . trim($name, '-') . '-' . ($v['year'] === 'all' ? 'all-time' : $v['year']) . '.pdf', array('Attachment' => 0));
+	}
+
+	/**
+	 * Who may see all approved timesheets of a person: the person, Super Admins and Admins,
+	 * and the coordinators of the person's partner.
+	 */
+	private function can_view_person_timesheets($person){
+		if((int)$person['user_id'] === (int)$this->session->userdata('fms_user_id') || $this->auth_manager->is_admin()){
+			return TRUE;
+		}
+		$partner_id = (int)$this->session->userdata('fms_partner_id');
+		return $this->auth_manager->is_coordinator() && $partner_id > 0 && (int)$person['partner_id'] === $partner_id;
+	}
+
+	/** Everything the approved-timesheets page and its PDF show, for the ?year= asked. */
+	private function person_timesheets_data($user_id){
+		$m      = $this->fmsm_enhanced;
+		$person = $m->get_user_by_id((int)$user_id);
+		if(!$person){
+			show_error('Person not found.', 404);
+		}
+		if(!$this->can_view_person_timesheets($person)){
+			show_error('Access Denied: you can only see the timesheets of your own institution.', 403);
+		}
+		$own = (int)$person['user_id'] === (int)$this->session->userdata('fms_user_id');
+		// A coordinator sees only the timesheets of their own partner (as on the Timesheets page)
+		$scope = (!$own && !$this->auth_manager->is_admin()) ? (int)$this->session->userdata('fms_partner_id') : NULL;
+		$approved = $m->get_all_timesheets((int)$person['user_id'], $scope, 'approved');
+
+		$years = array();
+		foreach($approved as $t) $years[(int)$t['year']] = TRUE;
+		krsort($years);
+		$years = array_keys($years);
+		$asked = (string)$this->input->get('year');
+		$year  = $asked === 'all' ? 'all' : (in_array((int)$asked, $years, TRUE) ? (int)$asked : ($years ? $years[0] : 'all'));
+
+		$selected = array_values(array_filter($approved, function($t) use ($year){
+			return $year === 'all' || (int)$t['year'] === $year;
+		}));
+		usort($selected, function($a, $b){
+			return ((int)$a['year'] * 100 + (int)$a['month']) - ((int)$b['year'] * 100 + (int)$b['month']);
+		});
+
+		// Work packages in order; any other code found in the entries is added after them
+		$wps = array();
+		foreach($m->dashboard_work_packages() as $w){
+			$wps[strtoupper(trim($w['code']))] = $w['name'];
+		}
+		$details = array();
+		foreach($m->get_timesheet_details_for(array_column($selected, 'timesheet_id')) as $d){
+			$details[(int)$d['timesheet_id']][] = $d;
+		}
+
+		$approvers = array();
+		$months = array();
+		$wp_totals = array_fill_keys(array_keys($wps), 0);
+		$year_totals = array();
+		$total = 0;
+		$categories = array();
+		foreach($selected as $t){
+			$tid = (int)$t['timesheet_id'];
+			$by_wp = array();
+			$hours = 0;
+			foreach($details[$tid] ?? array() as $d){
+				$code = strtoupper(trim((string)$d['work_package']));
+				$code = $code !== '' ? $code : '—';
+				$h    = (float)$d['hours'];
+				$by_wp[$code] = ($by_wp[$code] ?? 0) + $h;
+				$wp_totals[$code] = ($wp_totals[$code] ?? 0) + $h;
+				$hours += $h;
+			}
+			$aid = (int)$t['approved_by'];
+			if($aid && !isset($approvers[$aid])){
+				$a = $m->get_user_by_id($aid);
+				$approvers[$aid] = $a ? trim($a['first_name'] . ' ' . $a['last_name']) : '';
+			}
+			$y = (int)$t['year'];
+			$year_totals[$y] = ($year_totals[$y] ?? 0) + $hours;
+			$total += $hours;
+			if(trim((string)$t['staff_category']) !== '') $categories[trim($t['staff_category'])] = TRUE;
+			$months[] = array(
+				'timesheet_id' => $tid,
+				'year'         => $y,
+				'month'        => (int)$t['month'],
+				'label'        => date('F Y', mktime(0, 0, 0, (int)$t['month'], 1, $y)),
+				'category'     => (string)$t['staff_category'],
+				'hours'        => $hours,
+				'by_wp'        => $by_wp,
+				'approved_by'  => ($t['approver_signature_name'] ?? '') !== '' ? $t['approver_signature_name'] : ($approvers[$aid] ?? ''),
+				'approved_at'  => $t['approved_at'],
+				'comments'     => (string)$t['comments'],
+				'entries'      => $details[$tid] ?? array(),
+			);
+		}
+		$wp_names = $wps;
+		foreach(array_keys($wp_totals) as $code){
+			if(!isset($wp_names[$code])) $wp_names[$code] = $code === '—' ? 'No work package' : $code;
+		}
+
+		// People this user may switch to (coordinators: their partner; admins: everyone)
+		$people = array();
+		if($this->auth_manager->is_admin()){
+			$people = $m->get_people_with_approved_timesheets(NULL);
+		} elseif($this->auth_manager->is_coordinator() && (int)$this->session->userdata('fms_partner_id') > 0){
+			$people = $m->get_people_with_approved_timesheets((int)$this->session->userdata('fms_partner_id'));
+		}
+
+		$first = $months ? $months[0]['label'] : '';
+		$last  = $months ? $months[count($months) - 1]['label'] : '';
+		return array(
+			'person'       => $person,
+			'person_name'  => trim($person['first_name'] . ' ' . $person['last_name']),
+			'is_own'       => $own,
+			'years'        => $years,
+			'year'         => $year,
+			'period_label' => $year === 'all' ? 'All time' . ($months ? ' (' . ($first === $last ? $first : $first . ' – ' . $last) . ')' : '') : (string)$year,
+			'months'       => $months,
+			'wp_names'     => $wp_names,
+			'wp_totals'    => $wp_totals,
+			'year_totals'  => $year_totals,
+			'total_hours'  => $total,
+			'categories'   => array_keys($categories),
+			'people'       => $people,
+		);
+	}
+
+	private function person_summary_pdf_css(){
+		return '
+			.ps-title { font-size: 15px; font-weight: bold; color: #0b3a50; margin: 6px 0 2px; }
+			.ps-sub { font-size: 10px; color: #555; margin: 0 0 10px; }
+			.ps-info { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+			.ps-info td { font-size: 9.5px; padding: 4px 6px; border: 1px solid #dde3ea; }
+			.ps-info td.k { background: #f3f6f9; font-weight: bold; width: 22%; }
+			.ps-grid { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+			.ps-grid th, .ps-grid td { font-size: 8.5px; padding: 3px 4px; border: 1px solid #dde3ea; text-align: right; }
+			.ps-grid th { background: #0b3a50; color: #fff; }
+			.ps-grid th.l, .ps-grid td.l { text-align: left; }
+			.ps-grid tr.ps-sum td { background: #eef3f7; font-weight: bold; }
+			.ps-grid tr.ps-total td { background: #dfe9f1; font-weight: bold; }
+			.ps-note { font-size: 8.5px; color: #666; }';
+	}
+
+	/** First page of the PDF: who, which period, hours per month and work package. */
+	private function person_summary_pdf_html($v){
+		$e = function($s){ return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8'); };
+		$h = function($x){ return number_format((float)$x, 2); };
+		$codes = array_keys($v['wp_names']);
+		$p = $v['person'];
+		$html = '<div class="container"><div class="pdf-logo-bar"><div class="pdf-logo-bar-left">' . $this->get_pdf_logo_html('52px') . '</div>'
+		      . '<div class="pdf-logo-bar-right"><h2>Approved Timesheets</h2><p>ERASMUS+ GREATER — Growing Rwanda Energy Awareness Through highER education</p></div></div>'
+		      . '<p class="ps-title">' . $e($v['person_name']) . ' – ' . $e($v['period_label']) . '</p>'
+		      . '<p class="ps-sub">Every approved monthly timesheet of this period. Each month follows on its own page, as signed.</p>'
+		      . '<table class="ps-info">'
+		      . '<tr><td class="k">Project</td><td>GREATER – 101083081 ERASMUS-EDU-2022-CBHE</td><td class="k">Organization</td><td>' . $e($p['partner_name'] ?? '') . '</td></tr>'
+		      . '<tr><td class="k">Employee</td><td>' . $e($v['person_name']) . '</td><td class="k">Staff category</td><td>' . $e(implode(', ', $v['categories']) ?: 'N/A') . '</td></tr>'
+		      . '<tr><td class="k">Approved months</td><td>' . count($v['months']) . '</td><td class="k">Total hours</td><td>' . $h($v['total_hours']) . ' hours</td></tr>'
+		      . '</table>';
+		$html .= '<table class="ps-grid"><thead><tr><th class="l">Month</th>';
+		foreach($codes as $c) $html .= '<th>' . $e($c) . '</th>';
+		$html .= '<th>Total</th></tr></thead><tbody>';
+		$prev = NULL;
+		foreach($v['months'] as $i => $m){
+			$html .= '<tr><td class="l">' . $e($m['label']) . '</td>';
+			foreach($codes as $c) $html .= '<td>' . (isset($m['by_wp'][$c]) ? $h($m['by_wp'][$c]) : '') . '</td>';
+			$html .= '<td><strong>' . $h($m['hours']) . '</strong></td></tr>';
+			$next = $v['months'][$i + 1] ?? NULL;
+			if($v['year'] === 'all' && count($v['year_totals']) > 1 && (!$next || $next['year'] !== $m['year'])){
+				$html .= '<tr class="ps-sum"><td class="l">Total ' . $m['year'] . '</td><td colspan="' . count($codes) . '"></td><td>' . $h($v['year_totals'][$m['year']]) . '</td></tr>';
+			}
+		}
+		$html .= '<tr class="ps-total"><td class="l">Total</td>';
+		foreach($codes as $c) $html .= '<td>' . $h($v['wp_totals'][$c] ?? 0) . '</td>';
+		$html .= '<td>' . $h($v['total_hours']) . '</td></tr></tbody></table>';
+		$html .= '<p class="ps-note">';
+		foreach($codes as $c) $html .= $e($c) . ' = ' . $e($v['wp_names'][$c]) . '. ';
+		$html .= 'Generated ' . date('j F Y, H:i') . '.</p></div>';
+		return $html;
+	}
+
 	public function downloadTimesheetPDF($timesheet_id){
 		// Get the timesheet
 		$timesheet = $this->fmsm_enhanced->get_timesheet_by_id($timesheet_id);
@@ -1275,9 +1512,8 @@ class Fms extends CI_Controller {
 			show_error('Timesheet not found.', 404);
 		}
 
-		// Check access
-		$user_id = $this->session->userdata('fms_user_id');
-		if($timesheet['user_id'] != $user_id && !$this->auth_manager->is_admin()){
+		// Check access: whoever may view it (its owner, admins, and coordinators of its partner)
+		if(!$this->can_view_timesheet($timesheet)){
 			show_error('Access Denied', 403);
 		}
 
@@ -1474,13 +1710,13 @@ class Fms extends CI_Controller {
 							<div class="col-md-3">
 								<div class="info-text">
 									<p class="mb-1"><strong>Employee:</strong></p>
-									<p>' . htmlspecialchars($timesheet['first_name'] . ' ' . $timesheet['last_name']) . '</p>
+									<p>' . htmlspecialchars((string)$timesheet['first_name'] . ' ' . $timesheet['last_name']) . '</p>
 								</div>
 							</div>
 							<div class="col-md-3">
 								<div class="info-text">
 									<p class="mb-1"><strong>Organization:</strong></p>
-									<p>' . htmlspecialchars($timesheet['partner_name']) . '</p>
+									<p>' . htmlspecialchars((string)$timesheet['partner_name']) . '</p>
 								</div>
 							</div>
 						</div>
@@ -1488,7 +1724,7 @@ class Fms extends CI_Controller {
 							<div class="col-md-3">
 								<div class="info-text">
 									<p class="mb-1"><strong>Staff Category:</strong></p>
-									<p>' . htmlspecialchars($timesheet['staff_category']) . '</p>
+									<p>' . htmlspecialchars((string)$timesheet['staff_category']) . '</p>
 								</div>
 							</div>
 							<div class="col-md-3">
@@ -1500,7 +1736,7 @@ class Fms extends CI_Controller {
 							<div class="col-md-3">
 								<div class="info-text">
 									<p class="mb-1"><strong>Total Hours:</strong></p>
-									<p style="color: #0066cc; font-weight: 600;">' . number_format($timesheet['total_hours'], 2) . ' hours</p>
+									<p style="color: #0066cc; font-weight: 600;">' . number_format((float)$timesheet['total_hours'], 2) . ' hours</p>
 								</div>
 							</div>
 							<div class="col-md-3">
@@ -1514,7 +1750,7 @@ class Fms extends CI_Controller {
 							<div class="col-md-12">
 								<div class="alert alert-info">
 									<strong>Comments:</strong>
-									<p style="margin-top: 8px; margin-bottom: 0;">' . htmlspecialchars($timesheet['comments']) . '</p>
+									<p style="margin-top: 8px; margin-bottom: 0;">' . htmlspecialchars((string)$timesheet['comments']) . '</p>
 								</div>
 							</div>
 						</div>' : '') . '
@@ -1541,8 +1777,8 @@ class Fms extends CI_Controller {
 			foreach($summary as $wp){
 				$wp_label = isset($wp_labels[$wp['work_package']]) ? $wp_labels[$wp['work_package']] : $wp['work_package'];
 				$html .= '<tr>
-					<td>' . htmlspecialchars($wp_label) . '</td>
-					<td>' . number_format($wp['total_hours'], 2) . '</td>
+					<td>' . htmlspecialchars((string)$wp_label) . '</td>
+					<td>' . number_format((float)$wp['total_hours'], 2) . '</td>
 				</tr>';
 			}
 		} else {
@@ -1553,7 +1789,7 @@ class Fms extends CI_Controller {
 							<tfoot>
 								<tr>
 									<th>Total</th>
-									<th>' . number_format($timesheet['total_hours'], 2) . ' hours</th>
+									<th>' . number_format((float)$timesheet['total_hours'], 2) . ' hours</th>
 								</tr>
 							</tfoot>
 						</table>
@@ -1582,9 +1818,9 @@ class Fms extends CI_Controller {
 				$wp_label = isset($wp_labels[$detail['work_package']]) ? $wp_labels[$detail['work_package']] : $detail['work_package'];
 				$html .= '<tr>
 					<td>' . date('d/m/Y', strtotime($detail['date'])) . '</td>
-					<td>' . number_format($detail['hours'], 2) . '</td>
-					<td>' . htmlspecialchars($wp_label) . '</td>
-					<td>' . htmlspecialchars($detail['activity_description']) . '</td>
+					<td>' . number_format((float)$detail['hours'], 2) . '</td>
+					<td>' . htmlspecialchars((string)$wp_label) . '</td>
+					<td>' . htmlspecialchars((string)$detail['activity_description']) . '</td>
 				</tr>';
 			}
 		} else {
@@ -1604,7 +1840,7 @@ class Fms extends CI_Controller {
 			$staff_block = '
 						<h5>Signed By:</h5>
 						<img src="' . $this->image_data_uri($staff_signature) . '" class="signature-image" alt="Staff Signature" />
-						<p style="margin:5px 0;font-size:11px;"><strong>Name:</strong> ' . htmlspecialchars($this->person_name($timesheet)) . '</p>
+						<p style="margin:5px 0;font-size:11px;"><strong>Name:</strong> ' . htmlspecialchars((string)$this->person_name($timesheet)) . '</p>
 						<p style="margin:5px 0;font-size:11px;"><strong>Date Signed:</strong> ' . (!empty($signed_at) ? date('F j, Y', strtotime($signed_at)) : 'N/A') . '</p>';
 		}
 		$approver_block = '';
@@ -1638,11 +1874,11 @@ class Fms extends CI_Controller {
 				$approver_block = '
 						<h5>Approved By:</h5>
 						<img src="' . $approver_sig_base64 . '" class="signature-image" alt="Approver Signature" />
-						<p style="margin:5px 0;font-size:11px;"><strong>Name:</strong> ' . htmlspecialchars($signature_data['signature_name']) . '</p>
-						<p style="margin:5px 0;font-size:11px;"><strong>Position:</strong> ' . htmlspecialchars($signature_data['position']) . '</p>';
+						<p style="margin:5px 0;font-size:11px;"><strong>Name:</strong> ' . htmlspecialchars((string)$signature_data['signature_name']) . '</p>
+						<p style="margin:5px 0;font-size:11px;"><strong>Position:</strong> ' . htmlspecialchars((string)$signature_data['position']) . '</p>';
 
 				if(!empty($signature_data['organization'])){
-					$approver_block .= '<p style="margin:5px 0;font-size:11px;"><strong>Organization:</strong> ' . htmlspecialchars($signature_data['organization']) . '</p>';
+					$approver_block .= '<p style="margin:5px 0;font-size:11px;"><strong>Organization:</strong> ' . htmlspecialchars((string)$signature_data['organization']) . '</p>';
 				}
 
 				$approver_block .= '<p style="margin:5px 0;font-size:11px;"><strong>Date Approved:</strong> ' . (!empty($timesheet['approved_at']) ? date('F j, Y', strtotime($timesheet['approved_at'])) : 'N/A') . '</p>';
