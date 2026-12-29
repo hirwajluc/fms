@@ -1665,6 +1665,28 @@ class Fms_model_enhanced extends CI_Model{
         return $this->db->query($sql, $args)->result_array();
     }
 
+    /**
+     * Hours of submitted and approved timesheets over all months, per partner ($by_partner)
+     * or per person: id => hours. Optionally only one partner's timesheets.
+     */
+    public function dashboard_hours_all_time_by_who($partner_id = NULL, $by_partner = FALSE){
+        $col = $by_partner ? 't.partner_id' : 't.user_id';
+        $sql = "SELECT $col AS who, SUM(d.hours) AS hours
+                FROM timesheets t
+                JOIN timesheet_details d ON d.timesheet_id = t.timesheet_id
+                WHERE t.status IN ('submitted', 'approved')";
+        $args = array();
+        if($partner_id){
+            $sql .= ' AND t.partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        $out = array();
+        foreach($this->db->query($sql . " GROUP BY $col", $args)->result_array() as $r){
+            $out[(int)$r['who']] = (float)$r['hours'];
+        }
+        return $out;
+    }
+
     /** Hours of a period per timesheet status: ['approved' => h, 'submitted' => h, 'rejected' => h]. */
     public function dashboard_hours_by_status($from_ym, $to_ym, $partner_id = NULL){
         $sql = "SELECT t.status, SUM(d.hours) AS hours

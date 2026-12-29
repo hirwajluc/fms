@@ -366,6 +366,13 @@
             <div class="col-xl-6">
               <?=$card_open($all ? 'Hours by partner' : 'Hours by person', $all ? 'Submitted and approved timesheets, largest first.' : 'Your institution’s members, largest first.', $all ? 'ti-building' : 'ti-users');?>
                 <?=dash_bar_list($dash['hours_who'], 'hours', $all ? 'No hours recorded in this period.' : 'Your institution has no members with timesheets yet.');?>
+                <?php if($dash['hours_outside']):
+                  $names = $dash['hours_outside'];
+                  $shown = array_slice($names, 0, 4);
+                  $more  = count($names) - count($shown);
+                  $list  = $more > 0 ? implode(', ', $shown) . ' and ' . $more . ' more' : (count($shown) > 1 ? implode(', ', array_slice($shown, 0, -1)) . ' and ' . end($shown) : $shown[0]); ?>
+                  <p class="dash-note"><i class="ti ti-info-circle me-1" aria-hidden="true"></i><?=$e($list);?> <?=count($names) == 1 ? 'has' : 'have';?> hours only in months outside this period. <a href="<?=site_url('?period=all');?>">Show the whole project</a></p>
+                <?php endif; ?>
               <?=$card_close;?>
             </div>
           </div>

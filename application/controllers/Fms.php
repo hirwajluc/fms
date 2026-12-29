@@ -160,6 +160,15 @@ class Fms extends CI_Controller {
 			return $b['value'] <=> $a['value'] ?: strcasecmp($a['label'], $b['label']);
 		});
 
+		// Listed with no hours in this period but with hours in other months: named under the chart
+		$hours_outside = array();
+		if($period['key'] !== 'all'){
+			foreach($m->dashboard_hours_all_time_by_who($partner_id, $all) as $id => $h){
+				if($h > 0 && empty($by_who[$id]) && isset($who_rows[$id])) $hours_outside[] = $who_rows[$id]['label'];
+			}
+			sort($hours_outside, SORT_NATURAL | SORT_FLAG_CASE);
+		}
+
 		// ── Spending (pending and approved expenses, in euro) ──
 		$spend = $this->dashboard_spending($m->dashboard_expense_rows($period['from_date'], $period['to_date'], $partner_id));
 		$spend_wp = array();
@@ -232,6 +241,7 @@ class Fms extends CI_Controller {
 			'hours_approved'  => $hours_approved,
 			'hours_wp'        => $hours_wp,
 			'hours_who'       => $hours_who,
+			'hours_outside'   => $hours_outside,
 			'heat'            => $heat,
 			'ts_status'       => $m->dashboard_timesheet_status($period['from_ym'], $period['to_ym'], $partner_id),
 			'ex_status'       => $m->dashboard_expense_status($period['from_date'], $period['to_date'], $partner_id),
@@ -320,12 +330,12 @@ class Fms extends CI_Controller {
 		$first = $span['lo'] ? intdiv($span['lo'], 100) : (int)date('Y');
 		$last  = max((int)date('Y'), $span['hi'] ? intdiv($span['hi'], 100) : 0);
 
-		$options = array('12m' => 'Last 12 months');
+		// Staff often record months long past, so the whole project comes first and is the default
+		$options = array('all' => 'Whole project', '12m' => 'Last 12 months');
 		for($y = $last; $y >= $first; $y--) $options['y' . $y] = (string)$y;
-		$options['all'] = 'Whole project';
 
 		$key = $this->input->get('period');
-		$key = is_string($key) && isset($options[$key]) ? $key : '12m';
+		$key = is_string($key) && isset($options[$key]) ? $key : 'all';
 
 		if($key === 'all'){
 			$from = $span['lo'] ?: $this->ym_add($now, -11);
