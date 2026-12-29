@@ -108,8 +108,8 @@
                     <a href="<?=base_url();?>newTimesheet" class="btn btn-info btn-sm me-2">
                       <span class="tf-icons ti ti-upload me-1"></span> Submit New Timesheet
                     </a>
-                    <a href="<?=base_url('personTimesheets/' . (int)$this->session->userdata('fms_user_id'));?>" class="btn btn-outline-primary btn-sm me-2" title="All your approved timesheets, by year or for all time">
-                      <span class="tf-icons ti ti-calendar-stats me-1"></span> My approved timesheets
+                    <a href="<?=base_url('personTimesheets/' . (int)$this->session->userdata('fms_user_id'));?>" class="btn btn-outline-primary btn-sm me-2" title="Approved timesheets of one person at once, by year or for all time">
+                      <span class="tf-icons ti ti-calendar-stats me-1"></span> Approved Timesheets
                     </a>
                     <?php if(!empty($approval_groups)): ?>
                     <button type="button" class="btn btn-primary btn-sm me-2" data-bs-toggle="modal" data-bs-target="#approvePersonModal"

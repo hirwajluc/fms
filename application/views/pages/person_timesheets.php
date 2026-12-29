@@ -43,6 +43,20 @@
     <link rel="stylesheet" href="<?=asset_url('vendor/libs/typeahead-js/typeahead.css');?>" />
 
     <!-- Page CSS -->
+    <style>
+              .ps-grid td, .ps-grid th { white-space: nowrap; }
+              .ps-grid .ps-num { text-align: right; font-variant-numeric: tabular-nums; }
+              .ps-grid tr.ps-year td { background: #f6f7fb; font-weight: 600; }
+              .ps-grid tbody th { text-transform: none; letter-spacing: normal; font-size: inherit; }
+              .ps-month { border: 1px solid #e6e8ee; border-radius: .375rem; margin-bottom: .75rem; }
+              .ps-month > summary { cursor: pointer; padding: .75rem 1rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; list-style: none; }
+              .ps-month > summary::-webkit-details-marker { display: none; }
+              .ps-month > summary::before { content: '\25B8'; color: #8a8d93; }
+              .ps-month[open] > summary::before { content: '\25BE'; }
+              .ps-month > summary .ps-meta { color: #8a8d93; font-size: .8125rem; }
+              .ps-month .table { margin-bottom: 0; }
+              .ps-month .ps-body { padding: 0 1rem 1rem; }
+    </style>
 
     <!-- Helpers -->
     <script src="<?=asset_url('vendor/js/helpers.js');?>"></script>
@@ -76,20 +90,6 @@
               $link  = function($y) use ($uid){ return base_url('personTimesheets/' . $uid) . '?year=' . $y; };
               $multi_year = $year === 'all' && count($year_totals) > 1;
             ?>
-            <style>
-              .ps-grid td, .ps-grid th { white-space: nowrap; }
-              .ps-grid .ps-num { text-align: right; font-variant-numeric: tabular-nums; }
-              .ps-grid tr.ps-year td { background: #f6f7fb; font-weight: 600; }
-              .ps-grid tbody th { text-transform: none; letter-spacing: normal; font-size: inherit; }
-              .ps-month { border: 1px solid #e6e8ee; border-radius: .375rem; margin-bottom: .75rem; }
-              .ps-month > summary { cursor: pointer; padding: .75rem 1rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; list-style: none; }
-              .ps-month > summary::-webkit-details-marker { display: none; }
-              .ps-month > summary::before { content: '\25B8'; color: #8a8d93; }
-              .ps-month[open] > summary::before { content: '\25BE'; }
-              .ps-month > summary .ps-meta { color: #8a8d93; font-size: .8125rem; }
-              .ps-month .table { margin-bottom: 0; }
-              .ps-month .ps-body { padding: 0 1rem 1rem; }
-            </style>
             <div class="container-xxl flex-grow-1 container-p-y">
               <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                 <h4 class="fw-bold mb-0">
@@ -140,7 +140,7 @@
               <div class="card">
                 <div class="card-body text-center py-5">
                   <i class="ti ti-calendar-stats text-muted" style="font-size:2.5rem" aria-hidden="true"></i>
-                  <p class="mt-3 mb-0 text-muted"><?=$e($person_name);?> has no approved timesheet yet.</p>
+                  <p class="mt-3 mb-0 text-muted"><?=$e($person_name);?> has no approved timesheet yet.<?=$people ? ' Choose a staff member above to see theirs.' : '';?></p>
                 </div>
               </div>
               <?php else: ?>
