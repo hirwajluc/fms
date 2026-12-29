@@ -192,9 +192,37 @@ class Fms extends CI_Controller {
 			$files_total += (int)$f['cnt'];
 		}
 
+		// ── Shares of one whole (donuts) ──
+		// Staff categories as on the timesheet form; anything else counts as Other
+		$categories = array('Senior Lecturer / Professor' => 0, 'Junior Lecturer / Research assistant' => 0,
+			'Technician' => 0, 'Administrative' => 0, 'Other' => 0);
+		$category_keys = array();
+		foreach(array_keys($categories) as $c) $category_keys[strtolower($c)] = $c;
+		foreach($m->dashboard_hours_by_category($period['from_ym'], $period['to_ym'], $partner_id) as $r){
+			$c = $category_keys[strtolower($r['category'])] ?? 'Other';
+			$categories[$c] += (float)$r['hours'];
+		}
+		// File families by extension; anything else counts as Other
+		$families = array('Word' => 0, 'Excel' => 0, 'PDF' => 0, 'PowerPoint' => 0, 'Other' => 0);
+		$family_of = array('doc' => 'Word', 'docx' => 'Word', 'odt' => 'Word', 'rtf' => 'Word',
+			'xls' => 'Excel', 'xlsx' => 'Excel', 'xlsm' => 'Excel', 'csv' => 'Excel', 'ods' => 'Excel',
+			'pdf' => 'PDF', 'ppt' => 'PowerPoint', 'pptx' => 'PowerPoint', 'odp' => 'PowerPoint');
+		foreach($m->dashboard_files_by_ext($period['from_date'], $period['to_date'], $partner_id, $uploaded_by) as $r){
+			$families[$family_of[$r['ext']] ?? 'Other'] += (int)$r['cnt'];
+		}
+		$rejected = $this->dashboard_spending($m->dashboard_expense_rows($period['from_date'], $period['to_date'], $partner_id, array('rejected')));
+		$shares = array(
+			'hours_status'   => $m->dashboard_hours_by_status($period['from_ym'], $period['to_ym'], $partner_id),
+			'spend_rejected' => $rejected['total'],
+			'rejected_unconverted' => $rejected['unconverted'],
+			'hours_category' => $categories,
+			'files_type'     => $families,
+		);
+
 		$dash = array(
 			'all'             => $all,
 			'period'          => $period,
+			'shares'          => $shares,
 			'counts'          => $m->dashboard_counts($partner_id, $uploaded_by),
 			'hours_series'    => array(
 				array('name' => 'Approved',          'color' => '#008a17', 'values' => $by_month['approved']),

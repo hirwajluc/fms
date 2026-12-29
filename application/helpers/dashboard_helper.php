@@ -221,6 +221,68 @@ function dash_segments($parts, $what, $empty_text){
 	return $html . '</ul>';
 }
 
+/** A share of a whole as a percentage: "62%", "<1%" for a small non-zero part. */
+function dash_pct($v, $total){
+	if($total <= 0 || $v <= 0) return '0%';
+	$p = $v / $total * 100;
+	return $p < 0.5 ? '<1%' : round($p) . '%';
+}
+
+/**
+ * One whole split into a few parts, as a donut with its total in the middle and a list of
+ * every part (name, figure, share) beside it. Thin ring, 2px surface gap between parts.
+ * Pointing at a part or its list row shows that part's share in the middle.
+ * $parts: [['label' => .., 'value' => n, 'color' => '#hex', 'icon' => 'ti-..' (optional)]], in a fixed order.
+ * Parts with value 0 are listed only when 'keep' is set (status parts), never drawn.
+ */
+function dash_donut($parts, $kind, $empty_text, $unit_caption){
+	$total = 0;
+	foreach($parts as $p) $total += max(0, (float)$p['value']);
+	if($total <= 0) return dash_empty($empty_text);
+
+	$r = 48; $c = 2 * M_PI * $r; $gap = 2;
+	$drawn = 0;
+	foreach($parts as $p) if((float)$p['value'] > 0) $drawn++;
+
+	// The middle: the total, or (on hover) one part's share and figure
+	$fmt_mid = function($v) use ($kind){
+		$full = dash_fmt($kind, $v);
+		if((function_exists('mb_strlen') ? mb_strlen($full, 'UTF-8') : strlen($full)) <= 8) return $full;
+		return dash_axis($kind, $v, TRUE) . ($kind === 'hours' ? ' h' : '');
+	};
+	$segs = $mids = '';
+	$offset = 0;
+	foreach(array_values($parts) as $i => $p){
+		$v = (float)$p['value'];
+		if($v <= 0) continue;
+		$len  = $v / $total * $c;
+		$dash = $drawn > 1 ? max($len - $gap, 0.75) : $c;
+		$tip  = $p['label'] . ': ' . dash_fmt($kind, $v) . ' (' . dash_pct($v, $total) . ')';
+		$segs .= '<circle class="dash-donut-seg" data-i="' . $i . '" cx="60" cy="60" r="' . $r . '" stroke="' . dash_e($p['color']) . '"'
+			. ' stroke-dasharray="' . round($dash, 3) . ' ' . round($c, 3) . '" stroke-dashoffset="' . round(-$offset, 3) . '"'
+			. ' transform="rotate(-90 60 60)"><title>' . dash_e($tip) . '</title></circle>';
+		$mids .= '<g data-i="' . $i . '"><text class="dash-donut-v" x="60" y="56">' . dash_e(dash_pct($v, $total)) . '</text>'
+			. '<text class="dash-donut-k" x="60" y="73">' . dash_e($fmt_mid($v)) . '</text></g>';
+		$offset += $len;
+	}
+	$html = '<div class="dash-donut">'
+		. '<svg class="dash-donut-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false">'
+		. '<circle class="dash-donut-track" cx="60" cy="60" r="' . $r . '"></circle>' . $segs
+		. '<g class="dash-donut-c"><g class="is-total"><text class="dash-donut-v" x="60" y="56">' . dash_e($fmt_mid($total)) . '</text>'
+		. '<text class="dash-donut-k" x="60" y="73">' . dash_e($unit_caption) . '</text></g>' . $mids . '</g></svg>'
+		. '<div class="dash-donut-side"><p class="visually-hidden">Total: ' . dash_e(dash_fmt($kind, $total)) . '.</p><ul class="dash-donut-legend">';
+	foreach(array_values($parts) as $i => $p){
+		$v = (float)$p['value'];
+		if($v <= 0 && empty($p['keep'])) continue;
+		$html .= '<li' . ($v > 0 ? ' data-i="' . $i . '"' : ' class="is-zero"') . '>'
+			. '<i class="dash-swatch" style="background:' . dash_e($p['color']) . '"></i>'
+			. '<span class="dash-donut-name">' . (!empty($p['icon']) ? '<i class="ti ' . dash_e($p['icon']) . '" aria-hidden="true"></i>' : '') . dash_e($p['label']) . '</span>'
+			. '<strong class="dash-donut-val">' . dash_e(dash_fmt($kind, $v)) . '</strong>'
+			. '<span class="dash-donut-pct">' . dash_e(dash_pct($v, $total)) . '</span></li>';
+	}
+	return $html . '</ul></div></div>';
+}
+
 /**
  * Hours per row (partner or person) and month, as a table shaded by one blue ramp.
  * $rows: [['label' => .., 'title' => .., 'cells' => [ym => ['hours' => h, 'sheets' => n, 'waiting' => n]]]]

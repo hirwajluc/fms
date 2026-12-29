@@ -295,6 +295,67 @@
             </div>
           </div>
 
+          <!-- Row: shares of one whole (donuts) -->
+          <?php
+          $sh = $dash['shares'];
+          $sh_unconverted = array();
+          foreach(array($spend['unconverted'], $sh['rejected_unconverted']) as $list){
+            foreach($list as $cur => $u){
+              if(!isset($sh_unconverted[$cur])) $sh_unconverted[$cur] = array('count' => 0, 'amount' => 0);
+              $sh_unconverted[$cur]['count']  += $u['count'];
+              $sh_unconverted[$cur]['amount'] += $u['amount'];
+            }
+          }
+          $sh_note = array();
+          foreach($sh_unconverted as $cur => $u){
+            $sh_note[] = $plural($u['count'], 'expense') . ' in ' . ($cur === 'RWF' ? 'RWF without a rate' : $cur);
+          }
+          ?>
+          <div class="row g-4 mb-4">
+            <div class="col-md-6 col-xl-3">
+              <?=$card_open('Hours by status', 'Timesheets of this period, rejected ones included.', 'ti-chart-donut');?>
+                <?=dash_donut(array(
+                  array('label' => 'Approved',          'value' => $sh['hours_status']['approved'],  'color' => '#008a17', 'icon' => 'ti-circle-check', 'keep' => TRUE),
+                  array('label' => 'Awaiting approval', 'value' => $sh['hours_status']['submitted'], 'color' => '#f2a600', 'icon' => 'ti-clock',        'keep' => TRUE),
+                  array('label' => 'Rejected',          'value' => $sh['hours_status']['rejected'],  'color' => '#dc3c3d', 'icon' => 'ti-circle-x',     'keep' => TRUE),
+                ), 'hours', 'No hours recorded in this period.', 'hours');?>
+              <?=$card_close;?>
+            </div>
+            <div class="col-md-6 col-xl-3">
+              <?=$card_open('Spending by status', 'Expenses dated in this period, in euro.', 'ti-currency-euro');?>
+                <?=dash_donut(array(
+                  array('label' => 'Approved',          'value' => $spend['approved'],     'color' => '#008a17', 'icon' => 'ti-circle-check', 'keep' => TRUE),
+                  array('label' => 'Awaiting approval', 'value' => $spend['pending'],      'color' => '#f2a600', 'icon' => 'ti-clock',        'keep' => TRUE),
+                  array('label' => 'Rejected',          'value' => $sh['spend_rejected'],  'color' => '#dc3c3d', 'icon' => 'ti-circle-x',     'keep' => TRUE),
+                ), 'eur', 'No expenses dated in this period.', 'in euro');?>
+                <?php if($sh_note): ?>
+                  <p class="dash-note"><i class="ti ti-info-circle me-1" aria-hidden="true"></i>Not counted, as they have no euro value: <?=$e(implode('; ', $sh_note));?>.</p>
+                <?php endif; ?>
+              <?=$card_close;?>
+            </div>
+            <div class="col-md-6 col-xl-3">
+              <?=$card_open('Hours by staff category', 'Submitted and approved timesheets.', 'ti-id-badge-2');?>
+                <?php
+                $cat_colors = array('Senior Lecturer / Professor' => '#257de0', 'Junior Lecturer / Research assistant' => '#f47230',
+                  'Technician' => '#00b894', 'Administrative' => '#6a4ce2', 'Other' => '#a8aaae');
+                $cat_parts = array();
+                foreach($sh['hours_category'] as $label => $v) $cat_parts[] = array('label' => $label, 'value' => $v, 'color' => $cat_colors[$label]);
+                echo dash_donut($cat_parts, 'hours', 'No hours recorded in this period.', 'hours');
+                ?>
+              <?=$card_close;?>
+            </div>
+            <div class="col-md-6 col-xl-3">
+              <?=$card_open($all ? 'Other Files by type' : 'Your Other Files by type', $all ? 'Files uploaded in this period.' : 'Files you uploaded in this period.', 'ti-files');?>
+                <?php
+                $type_colors = array('Word' => '#257de0', 'Excel' => '#00b894', 'PDF' => '#6a4ce2', 'PowerPoint' => '#f47230', 'Other' => '#a8aaae');
+                $type_parts = array();
+                foreach($sh['files_type'] as $label => $v) $type_parts[] = array('label' => $label, 'value' => $v, 'color' => $type_colors[$label]);
+                echo dash_donut($type_parts, 'count', 'No files uploaded in this period.', $sh['files_type'] && array_sum($sh['files_type']) == 1 ? 'file' : 'files');
+                ?>
+              <?=$card_close;?>
+            </div>
+          </div>
+
           <!-- Row 2: hours by work package + by partner / person -->
           <div class="row g-4 mb-4">
             <div class="col-xl-6">

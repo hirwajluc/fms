@@ -160,3 +160,47 @@
 .dash-list .dash-list-meta { display: block; color: var(--dash-ink-2); font-size: .75rem; }
 .dash-pill { display: inline-block; font-size: .75rem; padding: .0625rem .5rem; border-radius: 1rem; background: #f1f3f6; color: var(--dash-ink); white-space: nowrap; }
 .dash-pill .ti { font-size: .875rem; vertical-align: -2px; }
+
+/* ── Donuts: one whole split into a few parts ───────────────────
+   Thin ring, 2px surface gap between parts, total in the middle,
+   every part named with its figure and share in the list beside it. */
+.dash-donut { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .75rem 1.25rem; }
+.dash-donut-svg { width: 9.5rem; height: 9.5rem; flex: 0 0 auto; }
+.dash-donut-track { fill: none; stroke: var(--dash-track); stroke-width: 14; }
+.dash-donut-seg { fill: none; stroke-width: 14; transition: opacity .15s ease; }
+.dash-donut-c text { text-anchor: middle; dominant-baseline: middle; }
+.dash-donut-v { font-size: 16px; font-weight: 600; fill: var(--dash-ink); }
+.dash-donut-k { font-size: 8.5px; fill: var(--dash-ink-2); }
+.dash-donut-c > g { display: none; }
+.dash-donut-c > g.is-total { display: inline; }
+.dash-donut-side { flex: 1 1 12rem; min-width: 0; }
+.dash-donut-legend { list-style: none; margin: 0; padding: 0; font-size: .8125rem; color: var(--dash-ink); }
+.dash-donut-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 2.5rem; align-items: baseline; column-gap: .5rem; padding: .25rem .375rem; border-radius: .25rem; transition: background .15s ease; }
+.dash-donut-legend .dash-swatch { align-self: center; }
+.dash-donut-legend .dash-donut-name { overflow-wrap: anywhere; color: var(--dash-ink-2); }
+.dash-donut-legend .dash-donut-name .ti { font-size: .875rem; margin-right: .25rem; vertical-align: -1px; }
+.dash-donut-legend .dash-donut-val { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dash-donut-legend .dash-donut-pct { color: var(--dash-ink-2); text-align: right; font-variant-numeric: tabular-nums; }
+.dash-donut-legend li.is-zero .dash-swatch { opacity: .35; }
+/* Pointing at a part or its row: it stands out and its share shows in the middle
+   (needs :has(); without it the list still gives every figure) */
+.dash-donut:has([data-i]:hover) .dash-donut-seg { opacity: .3; }
+.dash-donut:has([data-i]:hover) .dash-donut-c > g.is-total { display: none; }
+.dash-donut:has([data-i="0"]:hover) .dash-donut-seg[data-i="0"] { opacity: 1; }
+.dash-donut:has([data-i="0"]:hover) .dash-donut-c > g[data-i="0"] { display: inline; }
+.dash-donut:has([data-i="0"]:hover) .dash-donut-legend li[data-i="0"] { background: var(--dash-track); }
+.dash-donut:has([data-i="1"]:hover) .dash-donut-seg[data-i="1"] { opacity: 1; }
+.dash-donut:has([data-i="1"]:hover) .dash-donut-c > g[data-i="1"] { display: inline; }
+.dash-donut:has([data-i="1"]:hover) .dash-donut-legend li[data-i="1"] { background: var(--dash-track); }
+.dash-donut:has([data-i="2"]:hover) .dash-donut-seg[data-i="2"] { opacity: 1; }
+.dash-donut:has([data-i="2"]:hover) .dash-donut-c > g[data-i="2"] { display: inline; }
+.dash-donut:has([data-i="2"]:hover) .dash-donut-legend li[data-i="2"] { background: var(--dash-track); }
+.dash-donut:has([data-i="3"]:hover) .dash-donut-seg[data-i="3"] { opacity: 1; }
+.dash-donut:has([data-i="3"]:hover) .dash-donut-c > g[data-i="3"] { display: inline; }
+.dash-donut:has([data-i="3"]:hover) .dash-donut-legend li[data-i="3"] { background: var(--dash-track); }
+.dash-donut:has([data-i="4"]:hover) .dash-donut-seg[data-i="4"] { opacity: 1; }
+.dash-donut:has([data-i="4"]:hover) .dash-donut-c > g[data-i="4"] { display: inline; }
+.dash-donut:has([data-i="4"]:hover) .dash-donut-legend li[data-i="4"] { background: var(--dash-track); }
+.dash-donut:has([data-i="5"]:hover) .dash-donut-seg[data-i="5"] { opacity: 1; }
+.dash-donut:has([data-i="5"]:hover) .dash-donut-c > g[data-i="5"] { display: inline; }
+.dash-donut:has([data-i="5"]:hover) .dash-donut-legend li[data-i="5"] { background: var(--dash-track); }

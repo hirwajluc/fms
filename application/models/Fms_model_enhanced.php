@@ -1634,6 +1634,40 @@ class Fms_model_enhanced extends CI_Model{
         return $this->db->query($sql, $args)->result_array();
     }
 
+    /** Hours of a period per timesheet status: ['approved' => h, 'submitted' => h, 'rejected' => h]. */
+    public function dashboard_hours_by_status($from_ym, $to_ym, $partner_id = NULL){
+        $sql = "SELECT t.status, SUM(d.hours) AS hours
+                FROM timesheets t
+                JOIN timesheet_details d ON d.timesheet_id = t.timesheet_id
+                WHERE t.status IN ('submitted', 'approved', 'rejected')
+                  AND (t.year * 100 + t.month) BETWEEN ? AND ?";
+        $args = array((int)$from_ym, (int)$to_ym);
+        if($partner_id){
+            $sql .= ' AND t.partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        $out = array('approved' => 0, 'submitted' => 0, 'rejected' => 0);
+        foreach($this->db->query($sql . ' GROUP BY t.status', $args)->result_array() as $r){
+            $out[$r['status']] = (float)$r['hours'];
+        }
+        return $out;
+    }
+
+    /** Hours of submitted and approved timesheets of a period per staff category: rows of category, hours. */
+    public function dashboard_hours_by_category($from_ym, $to_ym, $partner_id = NULL){
+        $sql = "SELECT TRIM(IFNULL(t.staff_category, '')) AS category, SUM(d.hours) AS hours
+                FROM timesheets t
+                JOIN timesheet_details d ON d.timesheet_id = t.timesheet_id
+                WHERE t.status IN ('submitted', 'approved')
+                  AND (t.year * 100 + t.month) BETWEEN ? AND ?";
+        $args = array((int)$from_ym, (int)$to_ym);
+        if($partner_id){
+            $sql .= ' AND t.partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        return $this->db->query($sql . ' GROUP BY category', $args)->result_array();
+    }
+
     /** Timesheets of a period counted by status. */
     public function dashboard_timesheet_status($from_ym, $to_ym, $partner_id = NULL){
         $sql = "SELECT status, COUNT(*) AS cnt FROM timesheets WHERE (year * 100 + month) BETWEEN ? AND ?";
@@ -1668,12 +1702,12 @@ class Fms_model_enhanced extends CI_Model{
      * Pending and approved expenses dated in a period, with the RWF-per-EUR rate that
      * applies to each (the same rate the Expenses page uses).
      */
-    public function dashboard_expense_rows($from_date, $to_date, $partner_id = NULL){
+    public function dashboard_expense_rows($from_date, $to_date, $partner_id = NULL, $statuses = array('pending', 'approved')){
         $this->db->select('expenses.partner_id, expenses.Category, expenses.WorkPackage, expenses.Currency,
             expenses.Amount, expenses.status, ' . $this->expense_forex_rate_sql(), FALSE)
             ->where('expenses.Date >=', $from_date)
             ->where('expenses.Date <=', $to_date)
-            ->where_in('expenses.status', array('pending', 'approved'));
+            ->where_in('expenses.status', $statuses);
         if($partner_id){
             $this->db->where('expenses.partner_id', (int)$partner_id);
         }
@@ -1701,6 +1735,29 @@ class Fms_model_enhanced extends CI_Model{
         }
         $sql .= ' GROUP BY wp.wp_id, wp.code, wp.name ORDER BY wp.wp_id';
         return $this->db->query($sql, $args)->result_array();
+    }
+
+    /**
+     * Other files uploaded in a period, counted by the extension of their latest version:
+     * rows of ext, cnt. Same files as dashboard_files_by_wp() (those in a work package).
+     */
+    public function dashboard_files_by_ext($from_date, $to_date, $partner_id = NULL, $uploaded_by = NULL){
+        $sql = "SELECT LOWER(TRIM(IFNULL(v.original_ext, ''))) AS ext, COUNT(*) AS cnt
+                FROM other_files f
+                JOIN work_packages wp ON wp.wp_id = f.wp_id
+                LEFT JOIN other_file_versions v ON v.file_id = f.file_id
+                     AND v.version_number = (SELECT MAX(v2.version_number) FROM other_file_versions v2 WHERE v2.file_id = f.file_id)
+                WHERE f.created_at BETWEEN ? AND ?";
+        $args = array($from_date . ' 00:00:00', $to_date . ' 23:59:59');
+        if($partner_id){
+            $sql .= ' AND f.partner_id = ?';
+            $args[] = (int)$partner_id;
+        }
+        if($uploaded_by){
+            $sql .= ' AND f.uploaded_by = ?';
+            $args[] = (int)$uploaded_by;
+        }
+        return $this->db->query($sql . ' GROUP BY ext', $args)->result_array();
     }
 
     /** Sign-ins per month of a period: ym => ['logins' => n, 'people' => n], plus the people over the whole period. */
