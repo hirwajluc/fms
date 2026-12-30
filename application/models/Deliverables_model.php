@@ -96,7 +96,8 @@ class Deliverables_model extends CI_Model {
 
 	/** Everyone given this deliverable, with their account details */
 	public function get_grants($deliverable_id){
-		return $this->db->select("a.user_id, a.granted_at, u.email, u.status, u.last_login, r.role_name,
+		$locked = $this->db->field_exists('password_locked', 'users') ? 'u.password_locked' : '0 AS password_locked';
+		return $this->db->select("a.user_id, a.granted_at, u.email, u.status, u.last_login, $locked, r.role_name,
 				s.first_name, s.last_name, s.department, p.name AS partner_name,
 				gs.first_name AS granted_by_first, gs.last_name AS granted_by_last")
 			->from('deliverable_access a')
@@ -109,6 +110,22 @@ class Deliverables_model extends CI_Model {
 			->where('a.deliverable_id', (int)$deliverable_id)
 			->order_by('s.first_name', 'ASC')
 			->get()->result_array();
+	}
+
+	/** Whether this person is listed on this deliverable (whatever their account status) */
+	public function is_granted($deliverable_id, $user_id){
+		return $this->db->where('deliverable_id', (int)$deliverable_id)->where('user_id', (int)$user_id)
+			->count_all_results('deliverable_access') > 0;
+	}
+
+	/** A new password set by a Super Admin (SHA1, as at sign-in); clears any sign-in lock */
+	public function set_password($user_id, $sha1, $must_change){
+		return $this->db->where('user_id', (int)$user_id)->update('users', array(
+			'password'              => $sha1,
+			'force_password_change' => $must_change ? 1 : 0,
+			'login_attempts'        => 0,
+			'locked_until'          => NULL,
+		));
 	}
 
 	public function grant($deliverable_id, $user_id, $granted_by){

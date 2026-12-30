@@ -428,6 +428,59 @@ class Deliverables extends CI_Controller {
 		redirect('deliverables/' . $deliverable['code']);
 	}
 
+	/**
+	 * A new password for a reviewer (Deliverable Viewer) account listed on this deliverable, as JSON.
+	 * The shared reviewer account keeps it (no change asked at sign-in); a personal account must
+	 * choose its own at its next sign-in. Nothing is emailed: the Super Admin passes it on.
+	 * The password is never stored in the session or logged.
+	 */
+	public function viewerPassword(){
+		$this->require_sa_post(TRUE);
+		$deliverable = $this->dlv->get_by_id($this->input->post('deliverable_id'));
+		$user        = $this->dlv->get_user($this->input->post('user_id'));
+		if(!$deliverable || !$user || $user['role_name'] !== Auth_manager::ROLE_DELIVERABLE_VIEWER
+			|| !$this->dlv->is_granted($deliverable['deliverable_id'], $user['user_id'])){
+			$this->json(400, array('ok' => FALSE, 'message' => 'Only a reviewer account listed on this deliverable can get a new password here.'));
+		}
+		$password = (string)$this->input->post('password');
+		$problem  = $this->password_problem($password);
+		if($problem){
+			$this->json(422, array('ok' => FALSE, 'message' => $problem));
+		}
+		$shared = $this->fmsm_enhanced->is_password_locked($user['user_id']);
+		if(!$this->dlv->set_password($user['user_id'], sha1($password), !$shared)){
+			$this->json(500, array('ok' => FALSE, 'message' => 'The password could not be saved. Please try again.'));
+		}
+		$name = trim($user['first_name'] . ' ' . $user['last_name']);
+		$this->fmsm_enhanced->log_activity($this->uid, 'password', 'user', $user['user_id'],
+			'Set a new password for Deliverable Viewer ' . $name . ($shared ? ' (shared reviewer account)' : ' (must change it at next sign-in)'));
+		$this->json(200, array(
+			'ok'      => TRUE,
+			'shared'  => $shared,
+			'message' => $shared
+				? 'Password changed. The old one no longer works: give the new one to every reviewer.'
+				: 'Password changed. Give it to ' . $name . ': they will choose their own at their next sign-in.',
+		));
+	}
+
+	/** Why a password is not strong enough, or NULL. Same rule as the window on the deliverable page. */
+	private function password_problem($p){
+		if(strlen($p) < 12 || strlen($p) > 64){
+			return 'Use 12 to 64 characters.';
+		}
+		if(preg_match('/[^\x21-\x7E]/', $p)){
+			return 'Use letters, digits and symbols only: no spaces or accented letters.';
+		}
+		// The sign-in form filters what is typed (XSS clean), which could change these
+		if(preg_match('/[<>%&"\'\\\\]/', $p)){
+			return 'These characters cannot be used: < > % & " \' \\';
+		}
+		if(!preg_match('/[a-z]/', $p) || !preg_match('/[A-Z]/', $p) || !preg_match('/[0-9]/', $p) || !preg_match('/[^A-Za-z0-9]/', $p)){
+			return 'Mix upper- and lower-case letters, digits and at least one symbol.';
+		}
+		return NULL;
+	}
+
 	// ================================================================== access helpers
 
 	/** Super Admins open everything; anyone else only what was shared with them while their account is active */

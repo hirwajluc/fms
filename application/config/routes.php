@@ -160,6 +160,7 @@ $route['deliverables/grant']                    = 'deliverables/grant';
 $route['deliverables/createViewer']             = 'deliverables/createViewer';
 $route['deliverables/revoke']                   = 'deliverables/revoke';
 $route['deliverables/accountStatus']            = 'deliverables/accountStatus';
+$route['deliverables/viewerPassword']           = 'deliverables/viewerPassword';
 $route['deliverables/(D[0-9.]+)']               = 'deliverables/view/$1';
 
 // Forgot password

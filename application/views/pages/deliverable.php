@@ -289,7 +289,10 @@
                           <div class="fw-semibold"><?=$esc($gname);?></div>
                           <div class="small text-muted"><?=$esc($g['email']);?><?=$org ? ' · ' . $esc($org) : '';?></div>
                         </td>
-                        <td><span class="badge <?=$is_reviewer ? 'bg-label-info' : 'bg-label-secondary';?>"><?=$esc($this->auth_manager->get_role_display_name($g['role_name']));?></span></td>
+                        <td>
+                          <span class="badge <?=$is_reviewer ? 'bg-label-info' : 'bg-label-secondary';?>"><?=$esc($this->auth_manager->get_role_display_name($g['role_name']));?></span>
+                          <?php if(!empty($g['password_locked'])): ?><div class="small text-muted mt-1" title="One account shared by the reviewers: only a Super Admin can change its password">Shared account</div><?php endif; ?>
+                        </td>
                         <td>
                           <?php if($g['status'] === 'active'): ?>
                             <span class="badge bg-label-success">Active</span>
@@ -304,6 +307,10 @@
                         </td>
                         <td class="text-end text-nowrap">
                           <?php if($is_reviewer): ?>
+                          <button type="button" class="btn btn-sm btn-outline-primary js-viewer-password" data-user="<?=(int)$g['user_id'];?>"
+                                  data-name="<?=$esc($gname);?>" data-email="<?=$esc($g['email']);?>" data-shared="<?=!empty($g['password_locked']) ? '1' : '0';?>">
+                            <i class="ti ti-key me-1"></i>Change password
+                          </button>
                           <form method="post" action="<?=base_url('deliverables/accountStatus');?>" class="d-inline js-confirm"
                                 data-confirm="<?=$g['status'] === 'active' ? $esc('Suspend ' . $gname . '\'s account? They will not be able to open anything until you reactivate it.') : $esc('Reactivate ' . $gname . '\'s account?');?>">
                             <input type="hidden" name="token" value="<?=$esc($token);?>" />
@@ -398,6 +405,39 @@
 </div>
 <div class="layout-overlay layout-menu-toggle"></div>
 <div class="drag-target"></div>
+
+<?php if($is_sa): ?>
+<!-- New password for a reviewer account (Super Admin) -->
+<div class="modal fade" id="viewerPasswordModal" tabindex="-1" aria-labelledby="viewerPasswordTitle" aria-hidden="true"
+     data-url="<?=base_url('deliverables/viewerPassword');?>" data-token="<?=$esc($token);?>" data-deliverable="<?=(int)$deliverable['deliverable_id'];?>">
+  <div class="modal-dialog modal-dialog-centered">
+    <form class="modal-content" id="viewerPasswordForm" autocomplete="off" novalidate>
+      <div class="modal-header">
+        <h5 class="modal-title" id="viewerPasswordTitle"><i class="ti ti-key me-1"></i> Change password</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <p class="mb-3"><strong id="vpName"></strong><br><span class="small text-muted" id="vpEmail"></span></p>
+        <label class="form-label" for="vpPassword">New password</label>
+        <div class="input-group">
+          <input type="text" class="form-control font-monospace" id="vpPassword" maxlength="64" spellcheck="false" autocomplete="new-password" autocapitalize="off" aria-describedby="vpHelp" />
+          <button type="button" class="btn btn-outline-secondary" id="vpGenerate" title="Generate another strong password"><i class="ti ti-refresh"></i><span class="d-none d-sm-inline ms-1">Generate</span></button>
+          <button type="button" class="btn btn-outline-secondary" id="vpCopy" title="Copy the password"><i class="ti ti-copy"></i><span class="d-none d-sm-inline ms-1" id="vpCopyText">Copy</span></button>
+        </div>
+        <div class="form-text" id="vpHelp">A strong password has been generated. Generate another, or type your own: 12 to 64 characters with upper- and lower-case letters, digits and a symbol (not &lt; &gt; % &amp; " ' \).</div>
+        <div class="alert alert-warning small mt-3 mb-0" id="vpShared">All reviewers use this shared account: once saved, the old password stops working, so give the new one to every reviewer. No email is sent.</div>
+        <div class="alert alert-info small mt-3 mb-0 d-none" id="vpPersonal">Give this password to the person yourself (no email is sent). They will choose their own at their next sign-in.</div>
+        <div class="alert alert-danger small mt-3 mb-0 d-none" id="vpError" role="alert"></div>
+        <div class="alert alert-success small mt-3 mb-0 d-none" id="vpDone" role="status"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-label-secondary" data-bs-dismiss="modal" id="vpClose">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="vpSave"><i class="ti ti-device-floppy me-1"></i>Save new password</button>
+      </div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
 
 <!-- File preview -->
 <div class="modal fade" id="filePreviewModal" tabindex="-1" aria-hidden="true"
@@ -594,6 +634,91 @@
         .then(function(){ done++; bar.style.width = (100 * done / queue.length) + '%'; next(); });
     }
     next();
+  });
+})();
+</script>
+<script>
+// New password for a reviewer account: generated in the browser (crypto), shown, copied, saved over AJAX
+(function(){
+  'use strict';
+  var modalEl = document.getElementById('viewerPasswordModal');
+  if(!modalEl){ return; }
+  var $ = function(id){ return document.getElementById(id); };
+  var form = $('viewerPasswordForm'), input = $('vpPassword'), save = $('vpSave'), current = null;
+  var LOWER = 'abcdefghijkmnopqrstuvwxyz', UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ', DIGIT = '23456789', SYMBOL = '!@#$*-_+=?';
+
+  function randomBelow(n){                       // unbiased integer in [0, n)
+    var buf = new Uint32Array(1), limit = Math.floor(4294967296 / n) * n;
+    do { window.crypto.getRandomValues(buf); } while(buf[0] >= limit);
+    return buf[0] % n;
+  }
+  function pick(set){ return set.charAt(randomBelow(set.length)); }
+  function generate(){
+    var all = LOWER + UPPER + DIGIT + SYMBOL, chars = [pick(LOWER), pick(UPPER), pick(DIGIT), pick(SYMBOL)];
+    while(chars.length < 16){ chars.push(pick(all)); }
+    for(var i = chars.length - 1; i > 0; i--){ var j = randomBelow(i + 1), t = chars[i]; chars[i] = chars[j]; chars[j] = t; }
+    return chars.join('');
+  }
+  function problem(p){                           // same rule as the server
+    if(p.length < 12 || p.length > 64){ return 'Use 12 to 64 characters.'; }
+    if(/[^\x21-\x7E]/.test(p)){ return 'Use letters, digits and symbols only: no spaces or accented letters.'; }
+    if(/[<>%&"'\\]/.test(p)){ return 'These characters cannot be used: < > % & " \' \\'; }
+    if(!/[a-z]/.test(p) || !/[A-Z]/.test(p) || !/[0-9]/.test(p) || !/[^A-Za-z0-9]/.test(p)){ return 'Mix upper- and lower-case letters, digits and at least one symbol.'; }
+    return '';
+  }
+  function show(el, text){ el.textContent = text || ''; el.classList.toggle('d-none', !text); }
+  function editable(on){
+    input.readOnly = !on;
+    $('vpGenerate').classList.toggle('d-none', !on);
+    save.classList.toggle('d-none', !on);
+    $('vpClose').textContent = on ? 'Cancel' : 'Done';
+  }
+
+  document.addEventListener('click', function(e){
+    var btn = e.target.closest('.js-viewer-password');
+    if(!btn){ return; }
+    current = btn;
+    $('vpName').textContent = btn.dataset.name;
+    $('vpEmail').textContent = btn.dataset.email;
+    $('vpShared').classList.toggle('d-none', btn.dataset.shared !== '1');
+    $('vpPersonal').classList.toggle('d-none', btn.dataset.shared === '1');
+    show($('vpError')); show($('vpDone'));
+    $('vpCopyText').textContent = 'Copy';
+    editable(true);
+    save.disabled = false;
+    input.value = generate();
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+  });
+  modalEl.addEventListener('shown.bs.modal', function(){ input.focus(); input.select(); });
+  modalEl.addEventListener('hide.bs.modal', function(){ input.value = ''; current = null; });   // nothing left in the page once it closes
+
+  $('vpGenerate').addEventListener('click', function(){ input.value = generate(); show($('vpError')); $('vpCopyText').textContent = 'Copy'; });
+  input.addEventListener('input', function(){ show($('vpError')); $('vpCopyText').textContent = 'Copy'; });
+  $('vpCopy').addEventListener('click', function(){
+    var done = function(){ $('vpCopyText').textContent = 'Copied'; };
+    var fallback = function(){ input.select(); try { document.execCommand('copy'); done(); } catch(err){} };
+    if(navigator.clipboard && window.isSecureContext){ navigator.clipboard.writeText(input.value).then(done, fallback); } else { fallback(); }
+  });
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    if(!current || input.readOnly){ return; }
+    var p = input.value, err = problem(p);
+    if(err){ show($('vpError'), err); input.focus(); return; }
+    var data = new FormData();
+    data.append('token', modalEl.dataset.token);
+    data.append('deliverable_id', modalEl.dataset.deliverable);
+    data.append('user_id', current.dataset.user);
+    data.append('password', p);
+    save.disabled = true;
+    show($('vpError'));
+    fetch(modalEl.dataset.url, { method: 'POST', body: data, credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      .then(function(res){ return res.json().catch(function(){ return { ok: false, message: 'Your session may have expired. Reload the page and try again.' }; }); })
+      .then(function(res){
+        if(res.ok){ show($('vpDone'), res.message); editable(false); }
+        else { show($('vpError'), res.message || 'The password could not be saved.'); save.disabled = false; }
+      })
+      .catch(function(){ show($('vpError'), 'The password could not be saved. Check your connection and try again.'); save.disabled = false; });
   });
 })();
 </script>
