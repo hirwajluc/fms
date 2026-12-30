@@ -291,7 +291,6 @@
                         </td>
                         <td>
                           <span class="badge <?=$is_reviewer ? 'bg-label-info' : 'bg-label-secondary';?>"><?=$esc($this->auth_manager->get_role_display_name($g['role_name']));?></span>
-                          <?php if(!empty($g['password_locked'])): ?><div class="small text-muted mt-1" title="One account shared by the reviewers: only a Super Admin can change its password">Shared account</div><?php endif; ?>
                         </td>
                         <td>
                           <?php if($g['status'] === 'active'): ?>
